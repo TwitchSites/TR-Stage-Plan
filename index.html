@@ -378,28 +378,72 @@ function body(){var a=Math.PI/2-P.face*Math.PI/180,f=[Math.cos(a),Math.sin(a)],r
 // build-check points: every spot a shooter could stand, plus a 0.4 m lean beyond the edge
 var chkPts=[],chkVer=-1,chkPolys=[],chkPolyVer=-1,chkTimer=0,chkBusy=false;
 // build-check points: every spot a shooter could stand on a 40 cm grid (counted by index, so rounding can't drop the edge row),
-// plus spots every 10 cm along the outer lean line, which stops the shadow breaking into scratchy streaks.
+// plus spots every 10 cm along the outer lean line.
+// Shadow sweep (11 Dec): the shooter can stand anywhere along the lean line, not just on the 10 cm spots. Between each pair of
+// neighbouring spots, the light that passes a free wall end sweeps a thin wedge from that end; those wedges are added to the lit
+// area, so narrow gaps and windows no longer leave scratchy dark streaks between separate beams.
 // While something is being dragged only the grid is used so dragging stays smooth; full detail comes back on release.
+var chkRings=[];
 function buildChkPts(){var pts=[],step=.4;zones().forEach(function(z){var xs=z.pts.map(function(p){return p[0]}),ys=z.pts.map(function(p){return p[1]}),x0=Math.min.apply(0,xs)-LEAN,x1=Math.max.apply(0,xs)+LEAN,y0=Math.min.apply(0,ys)-LEAN,y1=Math.max.apply(0,ys)+LEAN,nx=Math.round((x1-x0)/step),ny=Math.round((y1-y0)/step);
  for(var i=0;i<=nx;i++)for(var j=0;j<=ny;j++){var x=x0+i*step,y=y0+j*step,p=[x,y];if(inPoly(p,z.pts)||edgeNear(p,z.pts).d<=LEAN+1e-6)pts.push([Math.min(LW-.05,Math.max(.05,x)),Math.min(LL-.05,Math.max(.05,y))]);}});
  if(pts.length>300){var k=Math.ceil(pts.length/300);pts=pts.filter(function(_,i){return i%k==0});}
- return drag?pts:pts.concat(leanEdgePts());}
-function leanEdgePts(){var out=[],sp=.1;zones().forEach(function(z){var p=z.pts,n=p.length,A=0;for(var i=0;i<n;i++){var a=p[i],b=p[(i+1)%n];A+=a[0]*b[1]-b[0]*a[1];}var sg=A>0?1:-1;
+ if(drag){chkRings=[];return pts;}
+ chkRings=leanRings();return pts.concat([].concat.apply([],chkRings));}
+function leanRings(){var rings=[],sp=.1;zones().forEach(function(z){var out=[],p=z.pts,n=p.length,A=0;for(var i=0;i<n;i++){var a=p[i],b=p[(i+1)%n];A+=a[0]*b[1]-b[0]*a[1];}var sg=A>0?1:-1;
  function nrm(a,b){var dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;return [sg*dy/L,-sg*dx/L];}
  for(var i=0;i<n;i++){var a=p[i],b=p[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1]),m=nrm(a,b),k=Math.max(1,Math.ceil(L/sp));
   for(var t=0;t<k;t++){var u=t/k;out.push([a[0]+(b[0]-a[0])*u+m[0]*LEAN,a[1]+(b[1]-a[1])*u+m[1]*LEAN]);}
   var c=p[(i+2)%n],m2=nrm(b,c),a1=Math.atan2(m[1],m[0]),a2=Math.atan2(m2[1],m2[0]),d=a2-a1;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;if(d*sg<0)continue;
-  var ka=Math.max(1,Math.ceil(Math.abs(d)*LEAN/sp));for(var t2=0;t2<=ka;t2++){var an=a1+d*t2/ka;out.push([b[0]+Math.cos(an)*LEAN,b[1]+Math.sin(an)*LEAN]);}}});
- return out.map(function(q){return [Math.min(LW-.05,Math.max(.05,q[0])),Math.min(LL-.05,Math.max(.05,q[1]))];});}
+  var ka=Math.max(1,Math.ceil(Math.abs(d)*LEAN/sp));for(var t2=0;t2<=ka;t2++){var an=a1+d*t2/ka;out.push([b[0]+Math.cos(an)*LEAN,b[1]+Math.sin(an)*LEAN]);}}
+ rings.push(out.map(function(q){return [Math.min(LW-.05,Math.max(.05,q[0])),Math.min(LL-.05,Math.max(.05,q[1]))];}));});
+ return rings;}
+function leanEdgePts(){return [].concat.apply([],leanRings());}
+function angN(a){while(a>Math.PI)a-=2*Math.PI;while(a<=-Math.PI)a+=2*Math.PI;return a;}
+// can light from p go past wall end e? Not if a wall blocks p->e first, or if walls meeting at e sit on both sides of the line
+// (a joint in a straight run, or the inside of a corner), or a wall at e carries on along the line.
+function seesPast(sol,p,e){var dx=e[0]-p[0],dy=e[1]-p[1],L=Math.hypot(dx,dy);if(L<1e-6)return false;var ux=dx/L,uy=dy/L;
+ if(blockedBy(sol,p,[e[0]-ux*.005,e[1]-uy*.005]))return false;var pos=0,neg=0;
+ for(var i=0;i<sol.length;i++){var s=sol[i],o=null;if(Math.hypot(s.a[0]-e[0],s.a[1]-e[1])<1e-6)o=s.b;else if(Math.hypot(s.b[0]-e[0],s.b[1]-e[1])<1e-6)o=s.a;if(!o)continue;
+  var ox=o[0]-e[0],oy=o[1]-e[1],cr=ux*oy-uy*ox,ol=Math.hypot(ox,oy)||1;if(Math.abs(cr)/ol<1e-6){if(ux*ox+uy*oy>0)return false;continue;}if(cr>0)pos++;else neg++;}
+ return !(pos&&neg);}
+// the walls meeting at e, as directions; a wedge that would turn across one of them is left out (it would light behind that wall)
+function wallDirs(sol,e){var a=[];for(var i=0;i<sol.length;i++){var s=sol[i],o=null;if(Math.hypot(s.a[0]-e[0],s.a[1]-e[1])<1e-6)o=s.b;else if(Math.hypot(s.b[0]-e[0],s.b[1]-e[1])<1e-6)o=s.a;if(o)a.push(Math.atan2(o[1]-e[1],o[0]-e[0]));}return a;}
+function wedgePoly(segs,e,start,span){var angs=[start,start+span];
+ for(var i=0;i<segs.length;i++){var s=segs[i];for(var k=0;k<2;k++){var px=s[k*2],py=s[k*2+1];if(Math.hypot(px-e[0],py-e[1])<1e-6)continue;var d=angN(Math.atan2(py-e[1],px-e[0])-start);if(d<0)d+=2*Math.PI;
+  [d-1e-4,d,d+1e-4].forEach(function(q){if(q>0&&q<span)angs.push(start+q);});}}
+ angs.sort(function(p,q){return p-q});var pts=[e];for(var j=0;j<angs.length;j++)pts.push(rayHit(segs,e,angs[j]));return pts;}
+function sweepPolys(segs){var sol=solids(),out=[];if(!chkRings.length||!sol.length)return out;var ends=[];
+ sol.forEach(function(w){[w.a,w.b].forEach(function(e){for(var i=0;i<ends.length;i++)if(Math.hypot(ends[i][0]-e[0],ends[i][1]-e[1])<1e-6)return;ends.push(e);});});
+ var dirs=ends.map(function(e){return wallDirs(sol,e)});
+ chkRings.forEach(function(r){var n=r.length;if(n<2)return;var vis=r.map(function(p){return ends.map(function(e){return seesPast(sol,p,e)})});
+  // one wedge per wall end per unbroken run of spots that see past it: the small wedges join up, so there are few to draw
+  for(var k=0;k<ends.length;k++){var e=ends[k],run=null;
+   var flush=function(){if(run&&run.hi-run.lo>1e-7){var lo=run.lo,sp=Math.min(run.hi-run.lo,2*Math.PI-1e-4);while(sp>1e-7){var s=Math.min(sp,Math.PI*.9);out.push(wedgePoly(segs,e,lo,s));lo+=s;sp-=s;}}run=null;};
+   for(var i=0;i<n;i++){var j=(i+1)%n;if(!vis[i][k]||!vis[j][k]){flush();continue;}
+    var a1=Math.atan2(e[1]-r[i][1],e[0]-r[i][0]),d=angN(Math.atan2(e[1]-r[j][1],e[0]-r[j][0])-a1);if(Math.abs(d)<1e-9)continue;
+    var start=d>0?a1:a1+d,span=Math.abs(d),cross=false;
+    for(var q=0;q<dirs[k].length;q++){var dd=angN(dirs[k][q]-start);if(dd<0)dd+=2*Math.PI;if(dd<=span+1e-9){cross=true;break;}}
+    if(cross){flush();continue;}
+    if(!run)run={th:a1,lo:a1,hi:a1};else run.th+=angN(a1-run.th);
+    run.th+=d;if(run.th<run.lo)run.lo=run.th;if(run.th>run.hi)run.hi=run.th;}
+   flush();}});
+ return out;}
 function chkData(){if(chkVer!==ver){chkPts=buildChkPts();chkVer=ver;chkPolyVer=-1;}return chkPts;}
 function possible(q){var sol=solids(),pts=chkData();for(var k=0;k<pts.length;k++)if(!blockedBy(sol,pts[k],[q.x,q.y]))return true;return false;}
-function chkPolygons(){chkData();if(chkPolyVer!==ver){var segs=visSegs();chkPolys=chkPts.map(function(p){return visPoly(p,segs)});chkPolyVer=ver;}return chkPolys;}
+function chkPolygons(){chkData();if(chkPolyVer!==ver){var segs=visSegs();chkPolys=chkPts.map(function(p){return visPoly(p,segs)}).concat(sweepPolys(segs));chkPolyVer=ver;}return chkPolys;}
 // ================= drawing =================
 var off=document.createElement('canvas'),offDirty=true,offVer=-1;
-function drawShadow(){var polys=chkPolygons();off.width=cv.width;off.height=cv.height;var o=off.getContext('2d');o.setTransform(dpr,0,0,dpr,0,0);
- o.fillStyle='rgba(40,46,80,.38)';o.fillRect(X(0),Y(LL),LW*V.z,LL*V.z);o.globalCompositeOperation='destination-out';o.fillStyle='#000';o.beginPath();
- polys.forEach(function(pl){o.moveTo(X(pl[0][0]),Y(pl[0][1]));for(var i=1;i<pl.length;i++)o.lineTo(X(pl[i][0]),Y(pl[i][1]));o.closePath();});o.fill('nonzero');
- cx.setTransform(1,0,0,1,0,0);cx.drawImage(off,0,0);cx.setTransform(dpr,0,0,dpr,0,0);}
+// Shadow layer (11 Dec): drawn once per change into a plan-sized picture on a software canvas, then just stretched onto the
+// screen each frame. Phone graphics chips can leave hairline seams where hundreds of sight shapes overlap; the software canvas
+// doesn't, and panning and zooming no longer redraw the shapes every frame.
+var mask=document.createElement('canvas'),maskPolys=null,MPX=50;   // 50 pixels per metre
+function shadowMask(){var polys=chkPolygons();if(maskPolys===polys)return mask;
+ mask.width=Math.round(LW*MPX);mask.height=Math.round(LL*MPX);var o=mask.getContext('2d',{willReadFrequently:true});
+ o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='source-over';o.clearRect(0,0,mask.width,mask.height);
+ o.fillStyle='rgba(40,46,80,.38)';o.fillRect(0,0,mask.width,mask.height);o.globalCompositeOperation='destination-out';o.fillStyle='#000';o.beginPath();
+ polys.forEach(function(pl){o.moveTo(pl[0][0]*MPX,(LL-pl[0][1])*MPX);for(var i=1;i<pl.length;i++)o.lineTo(pl[i][0]*MPX,(LL-pl[i][1])*MPX);o.closePath();});
+ o.fill('nonzero');o.globalCompositeOperation='source-over';maskPolys=polys;return mask;}
+function drawShadow(){var m=shadowMask();cx.save();cx.imageSmoothingEnabled=true;cx.drawImage(m,X(0),Y(LL),LW*V.z,LL*V.z);cx.restore();}
 function secs(b,q){var o=[[b.c[0]-b.r[0]*LEAN,b.c[1]-b.r[1]*LEAN],b.c,[b.c[0]+b.r[0]*LEAN,b.c[1]+b.r[1]*LEAN]],sol=solids(),sp=samplesOf(q);
  return o.map(function(p){var v=0;for(var i=0;i<sp.length;i++)if(!blockedBy(sol,p,sp[i]))v++;return v/sp.length;});}
 function selectedTargets(b){if(P.all)return S.targets.filter(function(q){return q.type!='ns'});
@@ -1881,7 +1925,7 @@ function sendPage(){var own=ownSent(),pr=sendProblems(),h=shTop(own?'Send change
  if(S.based)h+='<div class="based">Remix of #'+S.based.n+' '+hx(S.based.name)+'</div>';
  pr.forEach(function(t){h+='<div class="bad">'+t+'</div>';});
  h+='<label for="sN">Stage name</label><input class="full" type="text" id="sN" maxlength="40" value="'+hx(S.name)+'" placeholder="Leave it blank and it gets a number">'+
-  '<label for="sP">How it plays</label><textarea id="sP" maxlength="1500" placeholder="Start position, what to shoot first, poppers and what they bring up, anything tricky...">'+hx(S.plays||'')+'</textarea>'+
+  '<label for="sP">How it plays (needed)</label><textarea id="sP" maxlength="1500" placeholder="Start position, what to shoot first, poppers and what they bring up, anything tricky...">'+hx(S.plays||'')+'</textarea>'+
   '<label for="sO">Builder\'s notes (optional)</label><textarea id="sO" maxlength="800" placeholder="Anything you want people to know: how you meant it to be shot, the tricky bit, who it suits...">'+hx(S.notes||'')+'</textarea>'+
   '<label for="sB">Your name (optional)</label><input class="full" type="text" id="sB" maxlength="40" value="'+hx(sget('tr.name')||'')+'">'+
   '<label for="sE">Email (optional, so we can talk it over with you)</label><input class="full" type="email" id="sE" maxlength="80" value="'+hx(sget('tr.mail')||'')+'">'+
@@ -1889,6 +1933,7 @@ function sendPage(){var own=ownSent(),pr=sendProblems(),h=shTop(own?'Send change
   '<p class="hint">Your share link shows \'pending\' until we\'ve reviewed the stage for errors or anything inappropriate.</p>';page(h);}
 function stageData(){var o=JSON.parse(snapshot());delete o.sid;delete o.notes;delete o.plays;delete o.based;return o;}
 function doSend(){var nm=el('sN').value.trim(),pl=el('sP').value.trim(),no=el('sO').value.trim(),by=el('sB').value.trim(),em=el('sE').value.trim(),own=ownSent(),btn=sheet.querySelector('[data-s=dosend]');
+ if(!pl){toast('Add how it plays first.');el('sP').focus();return;}
  S.name=nm;S.plays=pl;S.notes=no;save();if(by)sset('tr.name',by);if(em)sset('tr.mail',em);
  var o={a:'send',id:own?S.sid:'',key:own?mine()[S.sid].key:'',name:nm,plays:pl,notes:no,by:by,email:em,based:S.based?{id:S.based.id||'',n:S.based.n,name:S.based.name}:null,data:stageData()};
  if(!API){var dl=JSON.stringify(o.data).length;
