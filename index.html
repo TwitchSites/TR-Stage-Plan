@@ -155,6 +155,17 @@ button:disabled{opacity:.4}
 #pop{position:fixed;z-index:40;display:none;padding:6px;background:#12051f;border:1px solid #ff2e97;border-radius:8px;box-shadow:0 0 18px rgba(255,46,151,.45);pointer-events:none}
 #pop canvas{position:static;inset:auto;display:block;touch-action:auto}
 
+
+/* small badge in the top bar and the menu's top bar (12 Dec): the welcome logo shrunk; triple tap it in Test for the 3D mode */
+.hlogo{flex:none;width:46px;height:40px;position:relative;overflow:hidden;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.hlogo .bx{position:absolute;left:0;top:0;width:300px;height:300px;transform:scale(.1334);transform-origin:0 0;pointer-events:none}
+.hlogo .bx svg{width:300px;height:300px;display:block}
+.hlogo .wt{position:absolute;left:0;right:0;top:80px;text-align:center;font:italic 900 96px/1.1 Kanit,Roboto,system-ui,sans-serif;letter-spacing:1px;background:linear-gradient(180deg,#c4fcff,#22e4ff 52%,#0a9fd0);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(4px 4px 0 #12041f)}
+.hlogo .wr{position:absolute;left:140px;top:164px;font:62px/1 'Mr Dafoe','Dancing Script',cursive;color:#ffe3f3;white-space:nowrap;transform:rotate(-7deg);text-shadow:0 0 3px #ff2e97,0 0 10px #ff2e97,0 0 20px #ff2e97}
+.hlogo .wl{position:absolute;left:58px;top:212px;width:116px;height:3px;background:#ff2e97;box-shadow:0 0 8px #ff2e97;transform:rotate(-7deg)}
+.hlogo.tap{filter:drop-shadow(0 0 6px #22e4ff)}
+.shead .hlogo{margin-right:4px}
+#tools button.clr{background:#5a1030;color:#ffd0e0;border-color:#ff2e97}
 /* welcome logo */
 #splash{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .45s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
 #splash .bx{position:relative;width:300px;height:300px}
@@ -221,6 +232,11 @@ button:disabled{opacity:.4}
 #lockmsg b{color:#ffd23f}
 #lockmsg .row{display:flex;gap:8px}
 #lockmsg .row button{flex:1;padding:11px}
+#passmsg{display:none;position:absolute;bottom:10px;left:8px;right:8px;z-index:9;max-width:480px;margin:0 auto;background:#12051f;border:1px solid #22e4ff;border-radius:10px;padding:10px 12px;box-shadow:0 0 18px rgba(34,228,255,.3);font-size:13px;color:#e4d9ff;line-height:1.4}
+#passmsg p{margin:0 0 8px}
+#passmsg b{color:#22e4ff}
+#passmsg .row{display:flex;gap:8px}
+#passmsg .row button{flex:1;padding:11px}
 #eyeB{display:none;position:absolute;left:10px;bottom:10px;z-index:5;width:46px;height:46px;padding:0;border-radius:50%;background:rgba(20,10,38,.9);border:1.5px solid #22e4ff;box-shadow:0 0 10px rgba(34,228,255,.4);align-items:center;justify-content:center}
 #eyeB svg{width:26px;height:26px}
 #app.locked #eyeB{display:flex}
@@ -253,6 +269,7 @@ button:disabled{opacity:.4}
 </div>
 <div id="app">
 <header>
+ <div id="hlogo" class="hlogo" role="button" aria-label="Tac Rooms"></div>
  <input id="name" aria-label="Stage name" placeholder="Stage name" autocomplete="off">
  <div class="seg"><button id="mBuild" class="on">Build</button><button id="mTest">Test</button><button id="mStages">Stages</button></div>
  <button id="menu" class="ghost">Menu</button>
@@ -263,6 +280,7 @@ button:disabled{opacity:.4}
 <div id="wrap">
  <canvas id="cv"></canvas>
  <div id="lockmsg" role="alert"></div>
+ <div id="passmsg" role="status"></div>
  <button id="eyeB" aria-label="Notes from the builder"><svg viewBox="0 0 26 26" aria-hidden="true"><path d="M2.5 13C5.5 7.8 9 5.5 13 5.5S20.5 7.8 23.5 13C20.5 18.2 17 20.5 13 20.5S5.5 18.2 2.5 13Z" fill="none" stroke="#22e4ff" stroke-width="1.8"/><circle cx="13" cy="13" r="4" fill="none" stroke="#22e4ff" stroke-width="1.8"/><circle cx="13" cy="13" r="1.6" fill="#22e4ff"/></svg></button>
  <div id="tools" class="col"></div>
  <div id="zoom" class="col">
@@ -288,11 +306,12 @@ button:disabled{opacity:.4}
 <div id="helpbg"></div>
 <div id="help" role="dialog" aria-label="Help"></div>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script>
 (function(){
 "use strict";
 // ================= constants =================
-var PVER='2026-12-10';            // walls fixed in the Blender code, printed-style targets, hostage tick box
+var PVER='2026-12-12';            // walls fixed in the Blender code, printed-style targets, hostage tick box
 var LW=10, LL=27;                 // one iPlay lane: 10 m across, 27 m long. Start at the bottom (east end), shooting up (west).
 var LEAN=0.4, SAMPLES=9;
 var TYPES={
@@ -329,10 +348,10 @@ function basic(){PANEL=1;
  targets:[t('T1','classic',5,15),t('P1','popper',1.5,13)],
  areas:[{pts:[[3.5,.4],[6.5,.4],[6.5,3.4],[3.5,3.4]]}]};}
 function t(id,ty,x,y,rot,act){return {id:id,type:ty,x:x,y:y,rot:rot||0,act:act||[]};}
-function snapshot(){return JSON.stringify({name:S.name,wallH:S.wallH,panel:S.panel,walls:S.walls.map(function(q){return {x:q.x,y:q.y,rot:q.rot,type:q.type}}),targets:S.targets,areas:S.areas,based:S.based||undefined,sid:S.sid||undefined,notes:S.notes||undefined,plays:S.plays||undefined});}
+function snapshot(){return JSON.stringify({name:S.name,wallH:S.wallH,panel:S.panel,walls:S.walls.map(function(q){var o={x:q.x,y:q.y,rot:q.rot,type:q.type};return q.type=='door'?doorCopy(q,o):o;}),targets:S.targets,areas:S.areas,based:S.based||undefined,sid:S.sid||undefined,notes:S.notes||undefined,plays:S.plays||undefined});}
 function load(j){var o=typeof j=='string'?JSON.parse(j):j;PANEL=o.panel||1;var W=[];
- (o.walls||[]).forEach(function(q){if(q.x!==undefined)W.push(pn(q.x,q.y,q.rot,q.type));else if(q.a){var dx=q.b[0]-q.a[0],dy=q.b[1]-q.a[1],L=Math.hypot(dx,dy),n=Math.max(1,Math.round(L/PANEL)),ang=Math.atan2(dy,dx)*180/Math.PI;for(var i=0;i<n;i++){var f=(i+.5)/n;W.push(pn(q.a[0]+dx*f,q.a[1]+dy*f,ang,q.type));}}});
- var ar=(o.areas||[]).map(function(a){return a.pts?{pts:a.pts.map(function(p){return [p[0],p[1]]})}:{pts:[[a.x0,a.y0],[a.x1,a.y0],[a.x1,a.y1],[a.x0,a.y1]]};});
+ (o.walls||[]).forEach(function(q){if(q.x!==undefined)W.push(q.type=='door'?doorCopy(q,pn(q.x,q.y,q.rot,q.type)):pn(q.x,q.y,q.rot,q.type));else if(q.a){var dx=q.b[0]-q.a[0],dy=q.b[1]-q.a[1],L=Math.hypot(dx,dy),n=Math.max(1,Math.round(L/PANEL)),ang=Math.atan2(dy,dx)*180/Math.PI;for(var i=0;i<n;i++){var f=(i+.5)/n;W.push(pn(q.a[0]+dx*f,q.a[1]+dy*f,ang,q.type));}}});
+ var ar=(o.areas||[]).map(function(a){return a.pts?passFlag(a,{pts:a.pts.map(function(p){return [p[0],p[1]]})}):{pts:[[a.x0,a.y0],[a.x1,a.y0],[a.x1,a.y1],[a.x0,a.y1]]};});
  if(!ar.length&&o.points&&o.points.length){var xs=o.points.map(function(p){return p.x}),ys=o.points.map(function(p){return p.y}),x0=Math.min.apply(0,xs)-.3,x1=Math.max.apply(0,xs)+.3,y0=Math.min.apply(0,ys)-.3,y1=Math.max.apply(0,ys)+.3;ar=[{pts:[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]}];}
  S={name:o.name||'',wallH:o.wallH||1.8,panel:PANEL,walls:W,targets:o.targets||[],areas:ar,based:o.based||null,sid:o.sid||null,notes:o.notes||'',plays:o.plays||''};
  S.targets.forEach(function(q){q.rot=q.rot||0;q.act=q.act||[];});UI.sel=null;UI.link=null;ver++;}
@@ -431,6 +450,129 @@ function sweepPolys(segs){var sol=solids(),out=[];if(!chkRings.length||!sol.leng
 function chkData(){if(chkVer!==ver){chkPts=buildChkPts();chkVer=ver;chkPolyVer=-1;}return chkPts;}
 function possible(q){var sol=solids(),pts=chkData();for(var k=0;k<pts.length;k++)if(!blockedBy(sol,pts[k],[q.x,q.y]))return true;return false;}
 function chkPolygons(){chkData();if(chkPolyVer!==ver){var segs=visSegs();chkPolys=chkPts.map(function(p){return visPoly(p,segs)}).concat(sweepPolys(segs));chkPolyVer=ver;}return chkPolys;}
+// ================= passages between shooting areas (CEO 12 Dec) =================
+// Two or more red areas that don't touch: the design window offers "Make it for me". Each area joins its nearest
+// neighbour (fewest, shortest passages). A passage is 1 m wide on the line between the area centres, bends round the
+// ends of walls keeping the full 1 m clear of them, may go through a door (narrowing to the 800 mm doorway, straight
+// through), stays inside the lane, and is cut off along each area's edge. Afterwards it's an ordinary red area
+// (pass:true only names it "Passage").
+var PASS_HW=.5,DOOR_HW=.4,PASS_R=.56;
+function pArea(p){var A=0;for(var i=0,n=p.length;i<n;i++){var a=p[i],b=p[(i+1)%n];A+=a[0]*b[1]-b[0]*a[1];}return A/2;}
+function lerpP(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];}
+function centreOf(pts){var A=pArea(pts),cx=0,cy=0,n=pts.length;
+ if(Math.abs(A)>1e-9){for(var i=0;i<n;i++){var a=pts[i],b=pts[(i+1)%n],f=a[0]*b[1]-b[0]*a[1];cx+=(a[0]+b[0])*f;cy+=(a[1]+b[1])*f;}cx/=6*A;cy/=6*A;if(inPoly([cx,cy],pts))return [cx,cy];}
+ // an odd shape whose centre falls outside it: the inside point furthest from its edges
+ var xs=pts.map(function(p){return p[0]}),ys=pts.map(function(p){return p[1]}),x0=Math.min.apply(0,xs),x1=Math.max.apply(0,xs),y0=Math.min.apply(0,ys),y1=Math.max.apply(0,ys),best=null,bd=-1;
+ for(var i2=1;i2<30;i2++)for(var j=1;j<30;j++){var p=[x0+(x1-x0)*i2/30,y0+(y1-y0)*j/30];if(!inPoly(p,pts))continue;var d=edgeNear(p,pts).d;if(d>bd){bd=d;best=p;}}
+ return best||pts[0].slice();}
+function crs(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
+function segsCross(p,q,a,b){var d1=crs(a,b,p),d2=crs(a,b,q),d3=crs(p,q,a),d4=crs(p,q,b);return ((d1>0&&d2<0)||(d1<0&&d2>0))&&((d3>0&&d4<0)||(d3<0&&d4>0));}
+function ptSegD(p,a,b){var n=nearOn(p,a,b);return Math.hypot(n[0]-p[0],n[1]-p[1]);}
+function segSegD(p,q,a,b){if(segsCross(p,q,a,b))return 0;return Math.min(ptSegD(p,a,b),ptSegD(q,a,b),ptSegD(a,p,q),ptSegD(b,p,q));}
+// where p->q crosses a->b: [t along p->q, u along a->b], or null
+function segHit(p,q,a,b){var rx=q[0]-p[0],ry=q[1]-p[1],sx=b[0]-a[0],sy=b[1]-a[1],den=rx*sy-ry*sx;if(Math.abs(den)<1e-12)return null;
+ var t=((a[0]-p[0])*sy-(a[1]-p[1])*sx)/den,u=((a[0]-p[0])*ry-(a[1]-p[1])*rx)/den;if(t<-1e-9||t>1+1e-9||u<-1e-9||u>1+1e-9)return null;return [Math.max(0,Math.min(1,t)),Math.max(0,Math.min(1,u))];}
+function lineX(a0,a1,b0,b1){var rx=a1[0]-a0[0],ry=a1[1]-a0[1],sx=b1[0]-b0[0],sy=b1[1]-b0[1],den=rx*sy-ry*sx;if(Math.abs(den)<1e-9)return null;var t=((b0[0]-a0[0])*sy-(b0[1]-a0[1])*sx)/den;return [a0[0]+rx*t,a0[1]+ry*t];}
+function doorHW(){return Math.min(DOOR_HW,PANEL*.4);}
+// what a passage can't run through: every wall but a door's opening, and the lane's edges
+function passBlocks(){var out=[];S.walls.forEach(function(q){if(q.type!='door'){out.push([q.a,q.b]);return;}
+  var ux=(q.b[0]-q.a[0])/PANEL,uy=(q.b[1]-q.a[1])/PANEL,st=PANEL/2-doorHW();
+  out.push([q.a,[q.a[0]+ux*st,q.a[1]+uy*st]],[[q.b[0]-ux*st,q.b[1]-uy*st],q.b]);});
+ return out.concat([[[0,0],[LW,0]],[[LW,0],[LW,LL]],[[LW,LL],[0,LL]],[[0,LL],[0,0]]]);}
+// the pieces of p->q that lie outside the two areas being joined (inside them the passage is cut off anyway)
+function outsideParts(p,q,boxes){var ts=[0,1];
+ boxes.forEach(function(bx){for(var i=0,n=bx.length;i<n;i++){var h=segHit(p,q,bx[i],bx[(i+1)%n]);if(h)ts.push(h[0]);}});
+ ts.sort(function(a,b){return a-b});var out=[];
+ for(var k=0;k<ts.length-1;k++){var t0=ts[k],t1=ts[k+1];if(t1-t0<1e-9)continue;var m=lerpP(p,q,(t0+t1)/2);
+  if(!boxes.some(function(bx){return inPoly(m,bx)}))out.push([t0,t1]);}
+ return out;}
+function clearRun(p,q,blocks,hw,boxes){var parts=outsideParts(p,q,boxes);
+ for(var k=0;k<parts.length;k++){var a=lerpP(p,q,parts[k][0]),b=lerpP(p,q,parts[k][1]);
+  for(var i=0;i<blocks.length;i++)if(segSegD(a,b,blocks[i][0],blocks[i][1])<hw-1e-6)return false;}
+ return true;}
+// shortest way from the centre of A to the centre of B: points round the wall ends and through the doors
+function routeBetween(A,B,blocks){var boxes=[A,B],nodes=[centreOf(A),centreOf(B)],dw={},seen=[];
+ blocks.forEach(function(s){[s[0],s[1]].forEach(function(e){if(seen.some(function(f){return Math.hypot(f[0]-e[0],f[1]-e[1])<.03}))return;seen.push(e);
+  for(var k=0;k<8;k++){var an=k*Math.PI/4+Math.PI/8;nodes.push([e[0]+Math.cos(an)*PASS_R,e[1]+Math.sin(an)*PASS_R]);}});});
+ S.walls.forEach(function(q){if(q.type!='door')return;var ux=(q.b[0]-q.a[0])/PANEL,uy=(q.b[1]-q.a[1])/PANEL,i=nodes.length;
+  nodes.push([q.x-uy*PASS_R,q.y+ux*PASS_R],[q.x+uy*PASS_R,q.y-ux*PASS_R]);dw[i+','+(i+1)]=dw[(i+1)+','+i]=doorHW();});
+ var n=nodes.length,ok=nodes.map(function(p,i){if(i<2)return true;if(inPoly(p,A)||inPoly(p,B))return true;
+  if(p[0]<PASS_HW||p[0]>LW-PASS_HW||p[1]<PASS_HW||p[1]>LL-PASS_HW)return false;
+  for(var k=0;k<blocks.length;k++)if(ptSegD(p,blocks[k][0],blocks[k][1])<PASS_HW-1e-6)return false;return true;});
+ var dist=[],prev=[],done=[];for(var i=0;i<n;i++){dist.push(Infinity);prev.push(-1);done.push(false);}dist[0]=0;
+ for(;;){var u=-1,bd=Infinity;for(var j=0;j<n;j++)if(!done[j]&&ok[j]&&dist[j]<bd){bd=dist[j];u=j;}if(u<0||u==1)break;done[u]=true;
+  for(var v=0;v<n;v++){if(done[v]||!ok[v])continue;var L=Math.hypot(nodes[v][0]-nodes[u][0],nodes[v][1]-nodes[u][1]),nd=bd+L;if(nd>=dist[v])continue;
+   var dk=dw[u+','+v],hw=dk?dk-.02:PASS_HW;if(!clearRun(nodes[u],nodes[v],blocks,hw,boxes))continue;dist[v]=nd;prev[v]=u;}}
+ if(dist[1]==Infinity)return null;
+ var idx=[1];while(idx[0]!=0)idx.unshift(prev[idx[0]]);
+ return {pts:idx.map(function(k){return nodes[k]}),hw:idx.slice(1).map(function(k,j){return dw[idx[j]+','+k]||PASS_HW;})};}
+// the passage's outline: both edges of the route, cut off along each area's edge
+function passOutline(r,A,B){var P=r.pts,m=P.length-1,hw=r.hw;
+ function nrm(i){var a=P[i],b=P[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return [-dy/l,dx/l];}
+ function off(p,n,w){return [p[0]+n[0]*w,p[1]+n[1]*w];}
+ function side(sg){var out=[];for(var i=0;i<=m;i++){
+   if(i==0){out.push(off(P[0],nrm(0),hw[0]*sg));continue;}
+   if(i==m){out.push(off(P[m],nrm(m-1),hw[m-1]*sg));continue;}
+   var n0=nrm(i-1),n1=nrm(i),w0=hw[i-1]*sg,w1=hw[i]*sg,a1=off(P[i],n0,w0),b0=off(P[i],n1,w1),X=lineX(off(P[i-1],n0,w0),a1,b0,off(P[i+1],n1,w1)),turn=crs(P[i-1],P[i],P[i+1]);
+   var outer=(turn>0&&sg<0)||(turn<0&&sg>0);
+   if(!X||(outer&&Math.hypot(X[0]-P[i][0],X[1]-P[i][1])>1.6*Math.max(hw[i-1],hw[i])))out.push(a1,b0);else out.push(X);}
+  return out;}
+ function hits(line,poly){var o=[];for(var i=0;i<line.length-1;i++)for(var j=0,n=poly.length;j<n;j++){var h=segHit(line[i],line[i+1],poly[j],poly[(j+1)%n]);if(h)o.push({s:i+h[0],e:j,u:h[1],p:lerpP(line[i],line[i+1],h[0])});}return o.sort(function(a,b){return a.s-b.s});}
+ function cut(line){var ha=hits(line,A),hb=hits(line,B),from=null,to=null,s0=0,s1=line.length-1;
+  var lastB=hb.length?hb[hb.length-1].s:Infinity;ha.forEach(function(h){if(h.s<lastB)from=h;});
+  if(from)s0=from.s;hb.forEach(function(h){if(!to&&h.s>s0+1e-9)to=h;});if(to)s1=to.s;
+  var pts=[from?from.p:line[0]];for(var i=Math.floor(s0)+1;i<=Math.ceil(s1)-1&&i<line.length;i++)if(i>s0+1e-9&&i<s1-1e-9)pts.push(line[i]);pts.push(to?to.p:line[line.length-1]);
+  return {from:from,to:to,pts:pts};}
+ var mid=function(p){var d=Infinity;for(var i=0;i<m;i++)d=Math.min(d,ptSegD(p,P[i],P[i+1]));return d;};
+ function walk(poly,h1,h2){if(!h1||!h2)return [];var n=poly.length;
+  function arc(dir){var o=[],k=0;if(dir>0){var e=h1.e;if(e==h2.e&&h2.u>=h1.u)return o;do{e=(e+1)%n;o.push(poly[e]);}while(e!=h2.e&&++k<=n);}
+   else{var e2=h1.e;if(e2==h2.e&&h2.u<=h1.u)return o;do{o.push(poly[e2]);e2=(e2-1+n)%n;}while(e2!=h2.e&&++k<=n);}return o;}
+  function len(o){var q=[h1.p].concat(o,[h2.p]),L=0;for(var i=1;i<q.length;i++)L+=Math.hypot(q[i][0]-q[i-1][0],q[i][1]-q[i-1][1]);return L;}
+  function midOk(o){var q=[h1.p].concat(o,[h2.p]),L=len(o)/2;for(var i=1;i<q.length;i++){var d=Math.hypot(q[i][0]-q[i-1][0],q[i][1]-q[i-1][1]);if(L<=d){var pt=lerpP(q[i-1],q[i],d?L/d:0);return mid(pt)<=PASS_HW+.05;}L-=d;}return true;}
+  var f=arc(1),b=arc(-1),fo=midOk(f),bo=midOk(b);if(fo!=bo)return fo?f:b;return len(f)<=len(b)?f:b;}
+ var Lc=cut(side(1)),Rc=cut(side(-1));
+ var out=Lc.pts.concat(walk(B,Lc.to,Rc.to),Rc.pts.slice().reverse(),walk(A,Rc.from,Lc.from)),clean=[];
+ out.forEach(function(p){var q=[Math.round(p[0]*1000)/1000,Math.round(p[1]*1000)/1000],l=clean[clean.length-1];if(!l||Math.hypot(l[0]-q[0],l[1]-q[1])>.002)clean.push(q);});
+ if(clean.length>2&&Math.hypot(clean[0][0]-clean[clean.length-1][0],clean[0][1]-clean[clean.length-1][1])<=.002)clean.pop();
+ for(var k=0;k<clean.length&&clean.length>3;){var a=clean[(k-1+clean.length)%clean.length],b=clean[k],c=clean[(k+1)%clean.length];if(Math.abs(crs(a,b,c))<1e-6)clean.splice(k,1);else k++;}
+ return clean.length>=3?clean:null;}
+function areasTouch(a,b){var p=a.pts,q=b.pts,i,j;
+ for(i=0;i<p.length;i++)if(inPoly(p[i],q))return true;for(j=0;j<q.length;j++)if(inPoly(q[j],p))return true;
+ for(i=0;i<p.length;i++)for(j=0;j<q.length;j++)if(segSegD(p[i],p[(i+1)%p.length],q[j],q[(j+1)%q.length])<.03)return true;return false;}
+// which group of touching areas each area belongs to
+function areaGroups(){var n=S.areas.length,par=[],i,j;for(i=0;i<n;i++)par.push(i);
+ function f(x){while(par[x]!=x){par[x]=par[par[x]];x=par[x];}return x;}
+ for(i=0;i<n;i++)for(j=i+1;j<n;j++)if(f(i)!=f(j)&&areasTouch(S.areas[i],S.areas[j]))par[f(i)]=f(j);
+ return S.areas.map(function(_,k){return f(k)});}
+function unjoined(){if(S.areas.length<2)return 0;var g=areaGroups(),set={};S.areas.forEach(function(a,i){if(!a.pass)set[g[i]]=1;});var c=Object.keys(set).length;return c>1?c:0;}
+function makePassages(){var g=areaGroups(),bx=[],pairs=[],blocks=passBlocks(),add=[],par={},fail=0;
+ function F(x){while(par[x]!==undefined&&par[x]!=x)x=par[x];return x;}
+ S.areas.forEach(function(a,i){if(!a.pass)bx.push({i:i,c:centreOf(a.pts)});});
+ for(var i=0;i<bx.length;i++)for(var j=i+1;j<bx.length;j++)pairs.push([Math.hypot(bx[i].c[0]-bx[j].c[0],bx[i].c[1]-bx[j].c[1]),bx[i].i,bx[j].i]);
+ pairs.sort(function(a,b){return a[0]-b[0]});
+ pairs.forEach(function(pr){var gi=F(g[pr[1]]),gj=F(g[pr[2]]);if(gi==gj)return;var A=S.areas[pr[1]].pts,B=S.areas[pr[2]].pts,r=routeBetween(A,B,blocks),pts=r&&passOutline(r,A,B);
+  if(!pts){fail++;return;}add.push({pts:pts,pass:true});par[gi]=gj;});
+ add.forEach(function(a){S.areas.push(a);});return {made:add.length,left:unjoined()};}
+// ================= doors (CEO 12 Dec): Ajar or Closed, which end the hinge is on, which way it swings =================
+// ds 'ajar' (about 15 deg open: walk into it to push it open) or 'closed' (tap it open in the 3D mode); dh 1 = hinge at
+// the panel's b end; dw = the side it swings to (1 = left of a->b). Unset = ajar, hinge at the a end, swinging away from the start.
+function doorSet(q){var ux=q.b[0]-q.a[0],uy=q.b[1]-q.a[1],def=Math.abs(ux)>1e-6?(ux>0?1:-1):(uy>0?-1:1);return {st:q.ds=='closed'?'closed':'ajar',h:q.dh?1:0,w:(q.dw==1||q.dw==-1)?q.dw:def};}
+function doorCopy(from,to){if(from.ds)to.ds=from.ds;if(from.dh)to.dh=1;if(from.dw)to.dw=from.dw;return to;}
+function passFlag(a,o){if(a.pass)o.pass=true;return o;}
+function areaCount(){var p=S.areas.filter(function(a){return a.pass}).length,n=S.areas.length-p;return n+' shooting area'+(n==1?'':'s')+(p?', '+p+' passage'+(p==1?'':'s'):'');}
+// drawn in the panel's own frame (x along a->b on screen): the frame either side, the leaf from its hinge, and a dotted swing
+function drawDoor(q,Lp,th){var d=doorSet(q),hw=doorHW()*V.z,st=Lp/2-hw,hx=d.h?hw:-hw,a0=d.h?Math.PI:0,k=(d.h?1:-1)*d.w,len=2*hw,op=d.st=='closed'?0:15*Math.PI/180,an=a0+k*op;
+ cx.fillStyle='#8a5a2b';cx.fillRect(-Lp/2,-th/2,st,th);cx.fillRect(Lp/2-st,-th/2,st,th);
+ cx.strokeStyle='rgba(76,175,122,.75)';cx.lineWidth=1;cx.setLineDash([3,3]);cx.beginPath();cx.arc(hx,0,len,a0,a0+k*Math.PI/2,k<0);cx.stroke();cx.setLineDash([]);
+ cx.strokeStyle='#4caf7a';cx.lineWidth=Math.max(2.5,th*.5);cx.lineCap='round';cx.beginPath();cx.moveTo(hx,0);cx.lineTo(hx+Math.cos(an)*len,Math.sin(an)*len);cx.stroke();cx.lineCap='butt';
+ cx.fillStyle='#1f6b45';cx.beginPath();cx.arc(hx,0,Math.max(2,th*.35),0,7);cx.fill();}
+function doorChips(q){var d=doorSet(q);return chip('dst:ajar','Ajar',d.st=='ajar')+chip('dst:closed','Closed',d.st=='closed')+chip('dhg','&#8644; Hinge side')+chip('dsw','&#8645; Swing side');}
+// the "Make it for me" passage message, shown in Build while the stage has shooting areas that don't touch
+var PASSNO='';
+function passSig(){return JSON.stringify(S.areas.map(function(a){return a.pts}));}
+function passCheck(){var m=el('passmsg');if(!m)return;
+ if(!(UI.mode=='build'&&!LOCK&&!drag&&S.areas.length>1&&passSig()!==PASSNO&&unjoined())){m.style.display='none';return;}
+ if(m.style.display!='block'){m.innerHTML='<p><b>These shooting areas aren\'t joined.</b> Add a passage?</p><div class="row"><button class="pri" data-k="make">Make it for me</button><button class="ghost" data-k="no">Not now</button></div>';m.style.display='block';}}
 // ================= drawing =================
 var off=document.createElement('canvas'),offDirty=true,offVer=-1;
 // Shadow layer (11 Dec): drawn once per change into a plan-sized picture on a software canvas, then just stretched onto the
@@ -484,6 +626,7 @@ function draw(){cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,CW,CH);cx.fill
   if(isSel){cx.fillStyle='#ffd54a';cx.fillRect(-Lp/2-3,-th/2-3,Lp+6,th+6);}
   var col={solid:'#8a5a2b',window:'#4a90d9',slot:'#c07bd8',door:'#4caf7a'}[q.type];
   if(q.type=='solid'){cx.fillStyle=col;cx.fillRect(-Lp/2,-th/2,Lp,th);}
+  else if(q.type=='door'){drawDoor(q,Lp,th);}
   else{cx.fillStyle='#8a5a2b';cx.fillRect(-Lp/2,-th/2,Lp*.18,th);cx.fillRect(Lp/2-Lp*.18,-th/2,Lp*.18,th);cx.strokeStyle=col;cx.lineWidth=Math.max(2,th*.45);cx.setLineDash([6,3]);cx.beginPath();cx.moveTo(-Lp/2+Lp*.18,0);cx.lineTo(Lp/2-Lp*.18,0);cx.stroke();cx.setLineDash([]);}
   cx.strokeStyle='rgba(0,0,0,.45)';cx.lineWidth=1;cx.strokeRect(-Lp/2,-th/2,Lp,th);cx.restore();});
  // links
@@ -524,7 +667,7 @@ function midOf(a,i){var p=a.pts[i],q=a.pts[(i+1)%a.pts.length];return [(p[0]+q[0
 function statText(res){var el=document.getElementById('stat'),s='';
  if(UI.mode=='test'&&res.length){var c=[0,0,0],n=0;res.forEach(function(r){if(r.tier>=0&&lastRes.sel[r.t.id]){c[r.tier]++;n++;}});
   s='In view '+n+' | standing '+c[1]+', lean only '+c[2]+', no shot '+c[0];}
- else{var tg=S.targets.filter(function(q){return q.type!='ns'}).length;s=S.walls.length+' walls, '+tg+' targets'+(S.targets.length-tg?' + '+(S.targets.length-tg)+' no-shoot':'')+', '+S.areas.length+' shooting area'+(S.areas.length==1?'':'s');}
+ else{var tg=S.targets.filter(function(q){return q.type!='ns'}).length;s=S.walls.length+' walls, '+tg+' targets'+(S.targets.length-tg?' + '+(S.targets.length-tg)+' no-shoot':'')+', '+areaCount();}
  if(UI.check){var bad=S.targets.filter(function(q){return q.type!='ns'&&!possible(q)}).length;s+=bad?'  |  no line of sight: '+bad:'  |  all targets can be shot';}
  if(UI.sel&&UI.sel.k=='wall'){var q=UI.sel.o;s='Panel: '+q.type+', '+PANEL+' m  |  '+s;}
  el.textContent=s;}
@@ -631,7 +774,9 @@ function nextId(ty){var pre=TYPES[ty].pre,n=0;S.targets.forEach(function(q){if(q
 var toolDefs=[['select','Select'],['wall','Wall'],['target','Target'],['area','Shoot area'],['link','Link'],['delete','Delete']];
 function buildTools(){var el=document.getElementById('tools');if(UI.mode!='build'||LOCK){el.style.display='none';return;}el.style.display='flex';
  el.innerHTML=toolDefs.map(function(d){return '<button data-tool="'+d[0]+'" class="'+(UI.tool==d[0]?'on':'')+'">'+d[1]+'</button>'}).join('')+
-  '<button data-a="undo" class="sq">&#8630;</button><button data-a="redo" class="sq">&#8631;</button>';}
+  '<button data-a="undo" class="sq">&#8630;</button><button data-a="redo" class="sq">&#8631;</button><button data-a="newstage" class="'+(NEWASK?'clr':'')+'">'+(NEWASK?'Clear?':'New')+'</button>';}
+var NEWASK=0;
+function newStage(){var pre=snapshot();S={name:'',wallH:1.8,panel:PANEL,walls:[],targets:[],areas:[],based:null,sid:null,notes:'',plays:''};UI.sel=null;UI.link=null;UI.mode='build';commit(pre);ver++;fit();refresh();toast('New stage. Undo brings the last one back.');}
 function chip(a,txt,on){return '<button data-a="'+a+'" class="'+(on?'on':'')+'">'+txt+'</button>';}
 function canHost(q){return q.type=='classic'||q.type=='mini';}
 function buildBar(){var el=document.getElementById('bar'),h='';
@@ -646,9 +791,9 @@ function buildBar(){var el=document.getElementById('bar'),h='';
   else if(tool=='area'){h='<span class="txt">Drag a box for the shooting area. Then Select it to add corner points.</span>';}
   else if(tool=='link'){h='<span class="txt">'+(UI.link?'Popper '+UI.link.id+' selected: tap a target to link / unlink it (active: '+(UI.link.act.join(', ')||'none')+')':'Tap a popper, then the target it activates.')+'</span>';}
   else if(tool=='delete'){h='<span class="txt">Tap anything to delete it.</span>';}
-  else if(s&&s.k=='wall'){h=WTYPES.map(function(w){return chip('swt:'+w[0],w[1],s.o.type==w[0])}).join('')+chip('wr90','&#8635; 90')+chip('wrm','&#8634; 15')+chip('wrp','15 &#8635;')+chip('wdup','Copy')+chip('del','Delete');}
+  else if(s&&s.k=='wall'){h=WTYPES.map(function(w){return chip('swt:'+w[0],w[1],s.o.type==w[0])}).join('')+(s.o.type=='door'?doorChips(s.o):'')+chip('wr90','&#8635; 90')+chip('wrm','&#8634; 15')+chip('wrp','15 &#8635;')+chip('wdup','Copy')+chip('del','Delete');}
   else if(s&&s.k=='target'){h=TORDER.map(function(k){return chip('stt:'+k,TYPES[k].n,s.o.type==k)}).join('')+(canHost(s.o)?chip('host',(s.o.host?'&#9745;':'&#9744;')+' Hostage plate',!!s.o.host):'')+chip('rotm','&#8634; 15')+chip('rotp','15 &#8635;')+chip('dup','Copy')+chip('del','Delete')+'<span class="txt">'+s.o.id+(s.o.host?' with hostage plate':'')+(s.o.act.length?' activates '+s.o.act.join(', '):'')+' | rot '+Math.round(s.o.rot)+'&deg;</span>';}
-  else if(s&&s.k=='area'){h=chip('del','Delete')+'<span class="txt">Shooting area, '+s.o.pts.length+' points. Drag a white dot to reshape, drag a + to add a point, double-tap a line to add one, double-tap a dot to remove it.</span>';}
+  else if(s&&s.k=='area'){h=chip('del','Delete')+'<span class="txt">'+(s.o.pass?'Passage':'Shooting area')+', '+s.o.pts.length+' points. Drag a white dot to reshape, drag a + to add a point, double-tap a line to add one, double-tap a dot to remove it.</span>';}
   else h='<span class="txt">Select: tap to pick, drag to move. Drag empty space to pan; pinch to zoom.</span>';}
  el.innerHTML=h;
  var f=document.getElementById('face');if(f){f.oninput=function(){P.face=+f.value;testSync();draw();};}
@@ -668,14 +813,19 @@ document.getElementById('bar').addEventListener('click',function(e){var b=e.targ
  else if(a=='rotp'&&s){s.o.rot=(s.o.rot-15+360)%360;commit(pre);}
  else if(a=='dup'&&s){var c=JSON.parse(JSON.stringify(s.o));c.id=nextId(c.type);c.x=Math.min(LW,c.x+.5);c.y=Math.min(LL,c.y+.5);c.act=[];S.targets.push(c);UI.sel={k:'target',o:c};commit(pre);}
  else if(a=='del'&&s){removeItem(s);UI.sel=null;commit(pre);}
+ else if(a.indexOf('dst:')==0&&s){s.o.ds=a.slice(4);commit(pre);}
+ else if(a=='dhg'&&s){if(s.o.dh)delete s.o.dh;else s.o.dh=1;commit(pre);}
+ else if(a=='dsw'&&s){s.o.dw=-doorSet(s.o).w;commit(pre);}
  else if(a=='resetp'){var z=zones()[0],cc=z.pts.reduce(function(u,q){return [u[0]+q[0]/z.pts.length,u[1]+q[1]/z.pts.length]},[0,0]);P.fx=cc[0];P.fy=cc[1];syncFeet();P.face=0;}
  else if(a.indexOf('wr:')==0){UI.wrot=+a.slice(3);}
  else if(a=='wr90'&&s){s.o.rot=(s.o.rot+90)%360;fixW(s.o);alignEnds(s.o);commit(pre);}
  else if(a=='wrm'&&s){s.o.rot=(s.o.rot+15)%360;fixW(s.o);alignEnds(s.o);commit(pre);}
  else if(a=='wrp'&&s){s.o.rot=(s.o.rot-15+360)%360;fixW(s.o);alignEnds(s.o);commit(pre);}
- else if(a=='wdup'&&s){var r2=s.o.rot*Math.PI/180,c2=pn(s.o.x+Math.cos(r2)*PANEL,s.o.y+Math.sin(r2)*PANEL,s.o.rot,s.o.type);S.walls.push(c2);UI.sel={k:'wall',o:c2};commit(pre);}
+ else if(a=='wdup'&&s){var r2=s.o.rot*Math.PI/180,c2=doorCopy(s.o,pn(s.o.x+Math.cos(r2)*PANEL,s.o.y+Math.sin(r2)*PANEL,s.o.rot,s.o.type));S.walls.push(c2);UI.sel={k:'wall',o:c2};commit(pre);}
  refresh();});
 document.getElementById('tools').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;var tl=b.getAttribute('data-tool'),a=b.getAttribute('data-a');
+ if(a=='newstage'){clearTimeout(NEWASK);if(NEWASK){NEWASK=0;newStage();return;}NEWASK=setTimeout(function(){NEWASK=0;buildTools();},3000);buildTools();return;}
+ if(NEWASK){clearTimeout(NEWASK);NEWASK=0;}
  if(tl){UI.tool=tl;UI.link=null;if(tl!='select')UI.sel=null;}else if(a=='undo')return doUndo();else if(a=='redo')return doRedo();refresh();});
 document.getElementById('mBuild').onclick=function(){UI.mode='build';refresh();};
 document.getElementById('mTest').onclick=function(){UI.mode='test';UI.sel=null;prev=null;syncFeet();refresh();};
@@ -1846,7 +1996,7 @@ function lockbarHtml(){var r=LOCK.r,a=avg(r),pc=(sjson('tr.com',{})[r.id]||[]).l
  return '<span class="lk">#'+r.n+'</span><button data-l="rate">'+gbSmall('all',20)+'Rate'+(a.c?' '+a.v.toFixed(1):'')+'</button><button data-l="com">Reviews '+((r.rev||[]).length+pc)+'</button><button data-l="remix">Remix</button><button class="ghost" data-l="close">Close</button>';}
 function showLockMsg(){var m=el('lockmsg');m.innerHTML='<p><b>Sorry, you can\'t edit other people\'s stages.</b> If this one\'s yours, sorry about that: it only opens for editing on the phone it was sent from.</p><p>Want to start your own design from this stage?</p><div class="row"><button class="pri" data-k="remix">Remix it</button><button class="ghost" data-k="no">Not now</button></div>';m.style.display='block';}
 function hideLockMsg(){var m=el('lockmsg');if(m)m.style.display='none';}
-function canon(o){return JSON.stringify({w:(o.walls||[]).map(function(q){return [+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),q.type];}),
+function canon(o){return JSON.stringify({w:(o.walls||[]).map(function(q){return [+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),q.type].concat(q.type=='door'?[q.ds||'',q.dh?1:0,q.dw||0]:[]);}),
  t:(o.targets||[]).map(function(q){return [q.id,q.type,+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),(q.act||[]).join(','),q.host?1:0];}),
  a:(o.areas||[]).map(function(a){return a.pts.map(function(p){return [+(+p[0]).toFixed(2),+(+p[1]).toFixed(2)];});})});}
 function hashOf(s){var h=5381;for(var i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h.toString(36);}
@@ -1886,7 +2036,7 @@ function notesPage(){var r=LOCK.r,h=shTop('#'+r.n+' '+hx(dispName(r)));
 var sheet=document.getElementById('sheet');
 function lib(){return sjson('gsp.lib',{});}
 function saveLib(o){sset('gsp.lib',JSON.stringify(o));return true;}
-function shTop(title,back){return '<div class="shead">'+(back?'<button class="ghost" data-s="'+back+'">&larr; Back</button>':'<div class="mwm"><b>TAC</b><i>Rooms</i></div>')+'<span class="stitle">'+title+'</span><button class="ghost" data-s="close">Close</button><button class="hq" data-s="help" aria-label="Help">?</button></div>';}
+function shTop(title,back){return '<div class="shead"><div class="hlogo" aria-hidden="true">'+LOGO_M+'</div>'+(back?'<button class="ghost" data-s="'+back+'">&larr; Back</button>':'')+'<span class="stitle">'+title+'</span><button class="ghost" data-s="close">Close</button><button class="hq" data-s="help" aria-label="Help">?</button></div>';}
 function page(h){sheet.innerHTML='<div class="in">'+h+'</div>';sheet.style.display='block';sheet.scrollTop=0;hidePop();hideLockMsg();}
 function closeSheet(){sheet.style.display='none';refresh();}
 function openSheet(){mainPage();}
@@ -2015,7 +2165,7 @@ el('strip').addEventListener('keydown',function(e){if(e.key=='Enter'||e.key==' '
 
 // ---------- after every refresh ----------
 var PAD='<svg class="pad" viewBox="0 0 16 18" aria-hidden="true"><path d="M4.5 8V5.5a3.5 3.5 0 0 1 7 0V8" fill="none" stroke="#ffd23f" stroke-width="2"/><rect x="2" y="8" width="12" height="9" rx="2" fill="#ffd23f"/><circle cx="8" cy="12" r="1.4" fill="#5a4300"/></svg>';
-function trAfter(){var app=el('app');app.setAttribute('data-mode',UI.mode);app.classList.toggle('locked',!!LOCK&&UI.mode!='stages');
+function trAfter(){passCheck();var app=el('app');app.setAttribute('data-mode',UI.mode);app.classList.toggle('locked',!!LOCK&&UI.mode!='stages');
  el('mStages').className=UI.mode=='stages'?'on':'';
  var mb=el('mBuild');mb.innerHTML='Build'+(LOCK?PAD:'');mb.setAttribute('aria-label',LOCK?'Build is locked on someone else\'s stage':'Build');
  var nm=el('name');nm.disabled=!!LOCK;if(document.activeElement!==nm||LOCK)nm.value=LOCK?('#'+LOCK.r.n+' '+dispName(LOCK.r)):(S.name||'');
@@ -2023,6 +2173,10 @@ function trAfter(){var app=el('app');app.setAttribute('data-mode',UI.mode);app.c
  stripHtml();if(UI.mode=='stages'&&!BAR.open)showBars(true);}
 // a tap on the padlocked Build explains, and offers a remix instead
 document.addEventListener('click',function(e){if(!LOCK||!e.target.closest('#mBuild'))return;e.stopPropagation();e.preventDefault();var m=el('lockmsg');if(m.style.display=='block')hideLockMsg();else showLockMsg();},true);
+el('passmsg').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+ if(b.getAttribute('data-k')=='make'){var pre=snapshot(),r=makePassages();commit(pre);if(!r.made||r.left)PASSNO=passSig();refresh(true);
+  toast(r.made?(r.made==1?'Passage added':r.made+' passages added')+(r.left?'. One couldn\'t get round the walls: draw that one yourself.':''):'Couldn\'t find a way round the walls. Draw that passage yourself.');}
+ else{PASSNO=passSig();passCheck();}});
 el('lockmsg').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;if(b.getAttribute('data-k')=='remix')doRemix();else hideLockMsg();});
 el('eyeB').addEventListener('click',function(){if(LOCK)notesPage();});
 el('mStages').onclick=function(){if(LOCK)closeLocked();UI.mode='stages';UI.sel=null;prev=null;refresh();renderStages();if(API)loadList();};
@@ -2061,6 +2215,18 @@ function openLink(id){if(!id)return;var r=pubBy(id);if(r){openLocked(r);return;}
  if(!API){pendingPage(sjson('tr.pendmsg',null)||'That stage isn\'t on the list yet. It may still be waiting to be checked.');return;}
  apiGet('a=stage&id='+encodeURIComponent(id)).then(function(j){if(j&&j.ok&&j.stage){openLocked(normal(j.stage));return;}pendingPage(j&&j.msg);})
   .catch(function(){pendingPage('No signal, so the stage couldn\'t be loaded. Try the link again when you\'re connected.');});}
+// ---------- the small badge (12 Dec): the welcome logo, shrunk, at the top-left of the top bar and the menu ----------
+function logoHtml(pre){var b=el('splash').querySelector('.bx');if(!b)return '';
+ return b.outerHTML.replace(/\bid=(["'])(\w+)\1/g,'id="'+pre+'$2"').replace(/url\(#(\w+)\)/g,'url(#'+pre+'$1)').replace(/href=(["'])#(\w+)\1/g,'href="#'+pre+'$2"');}
+var LOGO_M='';
+// the 3D mode (an easter egg for now): its code and models load only when it's opened
+function open3D(){if(location.protocol=='file:'){toast('The 3D mode runs on the website, not from a saved copy.');return;}
+ toast('Opening the 3D mode');var st=JSON.parse(snapshot());
+ import('./3d/td.js?v='+PVER).then(function(m){m.open({stage:st,panel:PANEL,feet:[P.fx,P.fy],face:P.face,onClose:function(){draw();}});})
+  .catch(function(e){try{console.error(e);}catch(x){}toast('The 3D mode couldn\'t load.');});}
+(function(){var h=el('hlogo');if(h)h.innerHTML=logoHtml('hl');LOGO_M=logoHtml('ml');
+ var taps=[];if(h)h.addEventListener('click',function(){var t=Date.now();taps=taps.filter(function(x){return t-x<700;});taps.push(t);
+  if(taps.length>=3){taps=[];if(UI.mode=='test'){h.classList.add('tap');setTimeout(function(){h.classList.remove('tap');},300);open3D();}}});})();
 function trStart(){buildFilters();trSplash();
  var hs='';try{hs=decodeURIComponent(location.hash.slice(1));}catch(e){}var m=hs.match(/^stage=(\d+)$/),s=hs.match(/^s=([\w-]+)$/);
  loadList().then(function(){if(s)openLink(s[1]);else if(m&&pubByN(+m[1]))openLocked(pubByN(+m[1]));});
@@ -2124,7 +2290,7 @@ var HPARTS=[['Classic target','classic',HM.classic,'Paper target, 2 hits. 10 poi
  ['Popper','popper',HM.popper,'Knock it down, 1 hit. It can bring up another target.'],['Super mini popper','supermini',HM.supermini,'A tiny popper, 1 hit.'],
  ['Plate','plate',HM.plate,'Steel plate, 1 hit.'],['Solid wall','solid',function(){return HM.wall('solid');},'A wall panel. You can\'t see or shoot through it.'],
  ['Window','window',function(){return HM.wall('window');},'A panel with a window to shoot through.'],['Slot','slot',function(){return HM.wall('slot');},'A panel with a narrow port to shoot through.'],
- ['Door','door',function(){return HM.wall('door');},'An open doorway in the wall.'],['Shooting area','',HM.area,'Where the shooter can stand. They can lean 0.4 m past its edge.'],
+ ['Door','door',function(){return HM.wall('door');},'A doorway. Pick it to set it Ajar or Closed and to flip the hinge side and the swing side.'],['Shooting area','',HM.area,'Where the shooter can stand. They can lean 0.4 m past its edge. Areas that don\'t touch get a 1 m passage: tap Make it for me.'],
  ['Popper link','',HM.link,'The orange arrow: hitting the popper brings up the target it points at.']];
 function helpHtml(pg){var h='';
  h+=helpPages(pg);
