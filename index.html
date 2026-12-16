@@ -311,7 +311,7 @@ button:disabled{opacity:.4}
 (function(){
 "use strict";
 // ================= constants =================
-var PVER='2026-12-12';            // walls fixed in the Blender code, printed-style targets, hostage tick box
+var PVER='2026-12-16';            // targets drawn like the real thing, start point, turning arrow, 45 deg buttons, Mirror, hold to drag
 var LW=10, LL=27;                 // one iPlay lane: 10 m across, 27 m long. Start at the bottom (east end), shooting up (west).
 var LEAN=0.4, SAMPLES=9;
 var TYPES={
@@ -348,13 +348,14 @@ function basic(){PANEL=1;
  targets:[t('T1','classic',5,15),t('P1','popper',1.5,13)],
  areas:[{pts:[[3.5,.4],[6.5,.4],[6.5,3.4],[3.5,3.4]]}]};}
 function t(id,ty,x,y,rot,act){return {id:id,type:ty,x:x,y:y,rot:rot||0,act:act||[]};}
-function snapshot(){return JSON.stringify({name:S.name,wallH:S.wallH,panel:S.panel,walls:S.walls.map(function(q){var o={x:q.x,y:q.y,rot:q.rot,type:q.type};return q.type=='door'?doorCopy(q,o):o;}),targets:S.targets,areas:S.areas,based:S.based||undefined,sid:S.sid||undefined,notes:S.notes||undefined,plays:S.plays||undefined});}
+function snapshot(){return JSON.stringify({name:S.name,wallH:S.wallH,panel:S.panel,walls:S.walls.map(function(q){var o={x:q.x,y:q.y,rot:q.rot,type:q.type};return q.type=='door'?doorCopy(q,o):o;}),targets:S.targets,areas:S.areas,start:S.start?{x:S.start.x,y:S.start.y,face:S.start.face}:undefined,based:S.based||undefined,sid:S.sid||undefined,notes:S.notes||undefined,plays:S.plays||undefined});}
 function load(j){var o=typeof j=='string'?JSON.parse(j):j;PANEL=o.panel||1;var W=[];
  (o.walls||[]).forEach(function(q){if(q.x!==undefined)W.push(q.type=='door'?doorCopy(q,pn(q.x,q.y,q.rot,q.type)):pn(q.x,q.y,q.rot,q.type));else if(q.a){var dx=q.b[0]-q.a[0],dy=q.b[1]-q.a[1],L=Math.hypot(dx,dy),n=Math.max(1,Math.round(L/PANEL)),ang=Math.atan2(dy,dx)*180/Math.PI;for(var i=0;i<n;i++){var f=(i+.5)/n;W.push(pn(q.a[0]+dx*f,q.a[1]+dy*f,ang,q.type));}}});
  var ar=(o.areas||[]).map(function(a){return a.pts?passFlag(a,{pts:a.pts.map(function(p){return [p[0],p[1]]})}):{pts:[[a.x0,a.y0],[a.x1,a.y0],[a.x1,a.y1],[a.x0,a.y1]]};});
  if(!ar.length&&o.points&&o.points.length){var xs=o.points.map(function(p){return p.x}),ys=o.points.map(function(p){return p.y}),x0=Math.min.apply(0,xs)-.3,x1=Math.max.apply(0,xs)+.3,y0=Math.min.apply(0,ys)-.3,y1=Math.max.apply(0,ys)+.3;ar=[{pts:[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]}];}
- S={name:o.name||'',wallH:o.wallH||1.8,panel:PANEL,walls:W,targets:o.targets||[],areas:ar,based:o.based||null,sid:o.sid||null,notes:o.notes||'',plays:o.plays||''};
+ S={name:o.name||'',wallH:o.wallH||1.8,panel:PANEL,walls:W,targets:o.targets||[],areas:ar,start:okStart(o.start),based:o.based||null,sid:o.sid||null,notes:o.notes||'',plays:o.plays||''};
  S.targets.forEach(function(q){q.rot=q.rot||0;q.act=q.act||[];});UI.sel=null;UI.link=null;ver++;}
+function okStart(s){if(!s||!isFinite(+s.x)||!isFinite(+s.y))return null;return {x:Math.min(LW,Math.max(0,+s.x)),y:Math.min(LL,Math.max(0,+s.y)),face:angD(+s.face||0)};}
 function save(){if(LOCK)return;sset('gsp.cur',snapshot());}
 function commit(pre){if(snapshot()!==pre){undo.push(pre);if(undo.length>80)undo.shift();redo=[];ver++;save();}}
 function doUndo(){if(!undo.length)return;redo.push(snapshot());load(undo.pop());save();refresh();}
@@ -393,6 +394,18 @@ function nearOn(p,a,b){var dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy,u=L2?Math.ma
 function edgeNear(p,pts){var bd=1e9,bp=null;for(var i=0;i<pts.length;i++){var q=nearOn(p,pts[i],pts[(i+1)%pts.length]),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;bp=q;}}return {d:bd,p:bp};}
 function clampFeet(p){var best=null,bd=1e9;zones().forEach(function(z){if(inPoly(p,z.pts)){if(bd>0){bd=0;best=p.slice();}return;}var e=edgeNear(p,z.pts);if(e.d<bd){bd=e.d;best=[e.p[0],e.p[1]];}});return best;}
 function syncFeet(){var f=clampFeet([P.fx,P.fy]);P.fx=f[0];P.fy=f[1];}
+// ================= start point (16 Dec) =================
+// One per stage, inside a shooting area: {x, y, face}, face in degrees, 0 = downrange, + = turned right (as P.face).
+// Unset: the middle of the first shooting area, facing downrange. Test, Reset to start and the 3D mode all start here.
+function angD(a){a=((a%360)+360)%360;return a>180?a-360:a;}
+function firstZone(){var z=zones(),m=z.filter(function(a){return !a.pass});return m[0]||z[0];}
+function startOf(){var s=S.start,f;if(s){f=clampFeet([s.x,s.y]);return {x:f[0],y:f[1],face:s.face||0,set:true};}f=clampFeet(centreOf(firstZone().pts));return {x:f[0],y:f[1],face:0,set:false};}
+function ensureStart(){if(!S.start){var s=startOf();S.start={x:s.x,y:s.y,face:s.face};}return S.start;}
+function goStart(){var s=startOf();P.fx=s.x;P.fy=s.y;P.face=s.face;}
+function startR(){return Math.max(12,.3*V.z);}
+// a target faces the nearest point of any shooting area or passage (CEO 16 Dec: the nearest point, not the middle, for long stages)
+function nearestZonePt(p){var best=null,bd=1e9;zones().forEach(function(z){var e=edgeNear(p,z.pts);if(e.d<bd){bd=e.d;best=e.p;}});return best;}
+function faceRot(q){var n=nearestZonePt([q.x,q.y]);if(!n)return q.rot||0;var dx=n[0]-q.x,dy=n[1]-q.y;if(Math.hypot(dx,dy)<.05)return q.rot||0;return (Math.round(Math.atan2(dx,-dy)*180/Math.PI)%360+360)%360;}
 function body(){var a=Math.PI/2-P.face*Math.PI/180,f=[Math.cos(a),Math.sin(a)],r=[Math.sin(a),-Math.cos(a)];return {f:f,r:r,c:[P.fx,P.fy]};}
 // build-check points: every spot a shooter could stand, plus a 0.4 m lean beyond the edge
 var chkPts=[],chkVer=-1,chkPolys=[],chkPolyVer=-1,chkTimer=0,chkBusy=false;
@@ -593,6 +606,60 @@ function selectedTargets(b){if(P.all)return S.targets.filter(function(q){return 
 function polyStroke(c,pts){c.beginPath();c.moveTo(X(pts[0][0]),Y(pts[0][1]));for(var i=1;i<pts.length;i++)c.lineTo(X(pts[i][0]),Y(pts[i][1]));}
 function arrow(a,b,col){var x0=X(a[0]),y0=Y(a[1]),x1=X(b[0]),y1=Y(b[1]),an=Math.atan2(y1-y0,x1-x0);cx.strokeStyle=col;cx.fillStyle=col;cx.lineWidth=1.6;cx.setLineDash([5,4]);
  cx.beginPath();cx.moveTo(x0,y0);cx.lineTo(x1,y1);cx.stroke();cx.setLineDash([]);cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x1-9*Math.cos(an-.45),y1-9*Math.sin(an-.45));cx.lineTo(x1-9*Math.cos(an+.45),y1-9*Math.sin(an+.45));cx.closePath();cx.fill();}
+// ---- targets from above (CEO 16 Dec): thin tan face on the shooting side, black backing, two pale legs behind (where the posts are
+// on the printed targets: Classic 344 mm apart, Mini 252 mm); hostage plate white with one red section, in front; no-shoot face in red
+// and white danger-tape stripes; poppers and plates a thin steel edge with one leg behind. In the target's own frame the face looks
+// down the screen when rot is 0 (towards the start). Parts are drawn a little thicker than real when zoomed out so they still show.
+var TAPE=null;
+function tapePat(){if(!TAPE){var c=document.createElement('canvas');c.width=c.height=8;var g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,8,8);g.fillStyle='#d62828';
+  g.beginPath();g.moveTo(0,0);g.lineTo(4,0);g.lineTo(0,4);g.closePath();g.fill();g.beginPath();g.moveTo(8,0);g.lineTo(8,4);g.lineTo(4,8);g.lineTo(0,8);g.closePath();g.fill();TAPE=cx.createPattern(c,'repeat');}return TAPE;}
+function drawTarget(q,tier,halo){var z=V.z,ty=q.type,steel=!!TYPES[ty].round,w=tw(q),pw=Math.max(steel?7:10,w*z),k=pw/(w*z);
+ var ft=tier?Math.max(4.5,.03*z):Math.max(ty=='ns'?3.5:2.5,.012*z),bt=Math.max(3,.02*z),ls=Math.max(4,.028*z),lw=Math.max(4,.028*z);
+ cx.save();cx.translate(X(q.x),Y(q.y));cx.rotate(-(q.rot||0)*Math.PI/180);cx.lineWidth=1;
+ if(steel){var et=tier?Math.max(4.5,.03*z):Math.max(3,.012*z),pl=Math.max(4,.035*z);
+  if(halo){cx.fillStyle=halo;cx.fillRect(-pw/2-3,-ls-4,pw+6,ls+et+7);}
+  cx.fillStyle='#efece4';cx.strokeStyle='#6b6455';cx.fillRect(-pl/2,-ls-1,pl,ls);cx.strokeRect(-pl/2,-ls-1,pl,ls);
+  cx.fillStyle=tier||(ty=='plate'?'#7d8794':'#d06a3a');cx.strokeStyle='#2b2f36';cx.fillRect(-pw/2,0,pw,et);cx.strokeRect(-pw/2,0,pw,et);}
+ else{var lo=(ty=='mini'?.126:.172)*z*k,hh=q.host&&canHost(q)?Math.max(2.5,.012*z):0,hg=hh?1.5:0;
+  if(halo){cx.fillStyle=halo;cx.fillRect(-pw/2-3,-bt-ls-3,pw+6,bt+ls+ft+hg+hh+6);}
+  for(var sd=-1;sd<=1;sd+=2){cx.fillStyle='#efece4';cx.strokeStyle='#6b6455';cx.fillRect(sd*lo-lw/2,-bt-ls,lw,ls);cx.strokeRect(sd*lo-lw/2,-bt-ls,lw,ls);}
+  cx.fillStyle='#111';cx.fillRect(-pw/2,-bt,pw,bt);
+  cx.fillStyle=ty=='ns'?tapePat():(tier||'#d2b48c');cx.fillRect(-pw/2+1,0,pw-2,ft);cx.strokeStyle=ty=='ns'?'#666':'#7a6040';cx.strokeRect(-pw/2+1,0,pw-2,ft);
+  if(hh){var ox=({b:0,l:-.115,r:.115}[q.hp||'b']||0)*z*k;cx.fillStyle='#fff';cx.fillRect(-pw/2+ox,ft+hg,pw,hh);cx.fillStyle='#d62828';cx.fillRect(-pw*.2+ox,ft+hg,pw*.4,hh);cx.strokeStyle='#777';cx.strokeRect(-pw/2+ox,ft+hg,pw,hh);}}
+ cx.restore();return pw;}
+// ---- the start point (16 Dec): a bold black arrow in a slim ring, its head running into the ring; faint until it's been placed
+function drawStart(){var s=startOf(),px=X(s.x),py=Y(s.y),R=startR(),test=UI.mode=='test',isSel=UI.sel&&UI.sel.k=='start'&&!test;
+ cx.save();cx.globalAlpha=test?.55:(s.set||isSel?1:.5);cx.translate(px,py);
+ if(isSel){cx.fillStyle='rgba(255,213,74,.6)';cx.beginPath();cx.arc(0,0,R+4,0,7);cx.fill();}
+ cx.fillStyle='rgba(255,255,255,.6)';cx.beginPath();cx.arc(0,0,R,0,7);cx.fill();
+ cx.rotate(s.face*Math.PI/180);var lwd=Math.max(1.6,R*.1);cx.strokeStyle='#111';cx.lineWidth=lwd;cx.beginPath();cx.arc(0,0,R-lwd/2,0,7);cx.stroke();
+ var r=R-1,wy=-.31*r,wx=Math.sqrt(r*r-wy*wy),sw=.24*r;cx.fillStyle='#111';cx.beginPath();cx.moveTo(0,-r);cx.lineTo(wx,wy);cx.lineTo(sw,.07*r);cx.lineTo(sw,.72*r);cx.lineTo(-sw,.72*r);cx.lineTo(-sw,.07*r);cx.lineTo(-wx,wy);cx.closePath();cx.fill();
+ cx.restore();
+ if(!test&&V.z>9){cx.fillStyle=s.set||isSel?'#7a1010':'rgba(122,16,16,.6)';cx.font='bold '+(V.z>12?11:9)+'px Arial';cx.textAlign='center';cx.fillText('START',px,py+R+12);}}
+// ---- turning (16 Dec): a picked target or the start point gets a pink stick out of its front with a blue right-angle arrow
+// head (rounded ends) on the end: drag it round to turn, 15 degree steps. On a target it points in (the way a shot travels to it),
+// on the start point it points out (the way the shooter faces). A picked wall gets a round knob past each end: drag one to swing
+// the panel round its other end.
+function turnHandle(){var s=UI.sel;if(!s||UI.mode!='build'||LOCK)return null;
+ if(s.k=='target'){var q=s.o,r=(q.rot||0)*Math.PI/180;return {k:'target',c:[q.x,q.y],n:[Math.sin(r),-Math.cos(r)],L:Math.max(.7,54/V.z),r0:.02,inward:true};}
+ if(s.k=='start'){var st=startOf(),a=st.face*Math.PI/180,R=startR()/V.z;return {k:'start',c:[st.x,st.y],n:[Math.sin(a),Math.cos(a)],L:R+Math.max(.5,40/V.z),r0:R,inward:false};}
+ return null;}
+function wallKnobs(){var s=UI.sel;if(!s||s.k!='wall'||UI.mode!='build'||LOCK)return null;var q=s.o,ux=(q.b[0]-q.a[0])/PANEL,uy=(q.b[1]-q.a[1])/PANEL,d=28/V.z;
+ return [{e:'a',end:q.a,p:[q.a[0]-ux*d,q.a[1]-uy*d]},{e:'b',end:q.b,p:[q.b[0]+ux*d,q.b[1]+uy*d]}];}
+function chevron(hx,hy,ux,uy,a){var px=-uy,py=ux,p1=[hx-ux*a+px*a,hy-uy*a+py*a],p2=[hx-ux*a-px*a,hy-uy*a-py*a];
+ [['#0a5a73',9],['#22e4ff',5]].forEach(function(st){cx.strokeStyle=st[0];cx.lineWidth=st[1];cx.lineCap='round';cx.lineJoin='round';cx.beginPath();cx.moveTo(p1[0],p1[1]);cx.lineTo(hx,hy);cx.lineTo(p2[0],p2[1]);cx.stroke();});
+ cx.lineCap='butt';cx.lineJoin='miter';}
+function drawHandles(){var th=turnHandle();
+ if(th){var c=th.c,n=th.n,L=th.L,s0=[X(c[0]+n[0]*th.r0),Y(c[1]+n[1]*th.r0)],v=[X(c[0]+n[0]*L),Y(c[1]+n[1]*L)],ux=n[0],uy=-n[1];
+  cx.strokeStyle='rgba(255,46,151,.45)';cx.lineWidth=1.5;cx.beginPath();cx.arc(X(c[0]),Y(c[1]),L*V.z,0,7);cx.stroke();
+  cx.strokeStyle='#ff2e97';cx.lineWidth=2.5;cx.beginPath();cx.moveTo(s0[0],s0[1]);cx.lineTo(v[0],v[1]);cx.stroke();
+  if(th.inward)chevron(v[0],v[1],-ux,-uy,9);else chevron(v[0]+ux*4,v[1]+uy*4,ux,uy,9);}
+ var kn=wallKnobs();if(kn)kn.forEach(function(k){var e=[X(k.end[0]),Y(k.end[1])],m=[X(k.p[0]),Y(k.p[1])];cx.strokeStyle='#2b6cb0';cx.lineWidth=2;cx.beginPath();cx.moveTo(e[0],e[1]);cx.lineTo(m[0],m[1]);cx.stroke();
+  cx.fillStyle='#fff';cx.beginPath();cx.arc(m[0],m[1],7,0,7);cx.fill();cx.stroke();});}
+function grabHandle(sp){var th=turnHandle();
+ if(th){var v=[th.c[0]+th.n[0]*th.L,th.c[1]+th.n[1]*th.L];if(Math.hypot(X(v[0])-sp[0],Y(v[1])-sp[1])<26)return {k:'turn',kind:th.k,o:th.k=='start'?ensureStart():UI.sel.o,pre:snapshot()};}
+ var kn=wallKnobs();if(kn)for(var i=0;i<2;i++){var k=kn[i];if(Math.hypot(X(k.p[0])-sp[0],Y(k.p[1])-sp[1])<15){var q=UI.sel.o;return {k:'swing',e:k.e,o:q,piv:(k.e=='a'?q.b:q.a).slice(),pre:snapshot()};}}
+ return null;}
 var lastRes=null;
 function draw(){cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,CW,CH);cx.fillStyle='#15181c';cx.fillRect(0,0,CW,CH);
  // lane
@@ -631,19 +698,12 @@ function draw(){cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,CW,CH);cx.fill
   cx.strokeStyle='rgba(0,0,0,.45)';cx.lineWidth=1;cx.strokeRect(-Lp/2,-th/2,Lp,th);cx.restore();});
  // links
  S.targets.forEach(function(q){(q.act||[]).forEach(function(id){var d=S.targets.filter(function(z){return z.id==id})[0];if(d)arrow([q.x,q.y],[d.x,d.y],'#d35400');});});
- // targets
- S.targets.forEach(function(q){var isSel=UI.sel&&UI.sel.o===q,r=test?res[S.targets.indexOf(q)]:null,inSel=test&&lastRes.sel[q.id];
-  var fill,w=tw(q),pw=Math.max(7,w*V.z);
-  if(test&&r){fill=q.type=='ns'?'#f4f4f4':r.tier==1?'#14a844':r.tier==2?'#9be0b8':'#8a8d93';if(!inSel&&q.type!='ns')fill=fill+'';}
-  else fill=q.type=='ns'?'#f6f6f6':TYPES[q.type].round?(q.type=='plate'?'#7d8794':'#d06a3a'):'#c9a56b';
-  cx.save();cx.translate(X(q.x),Y(q.y));cx.rotate(-(q.rot||0)*Math.PI/180);
-  cx.fillStyle=fill;cx.strokeStyle=isSel?'#ffd54a':(UI.link&&UI.link===q?'#d35400':'#222');cx.lineWidth=isSel||UI.link===q?3:1.5;
-  if(TYPES[q.type].round){cx.beginPath();cx.arc(0,0,pw/2,0,7);cx.fill();cx.stroke();}
-  else{var h=Math.max(5,.07*V.z);cx.fillRect(-pw/2,-h/2,pw,h);cx.strokeRect(-pw/2,-h/2,pw,h);if(q.type=='ns'){cx.strokeStyle='#c0392b';cx.lineWidth=1.5;cx.beginPath();cx.moveTo(-pw/2,-h/2-2);cx.lineTo(pw/2,h/2+2);cx.moveTo(pw/2,-h/2-2);cx.lineTo(-pw/2,h/2+2);cx.stroke();}
-   if(q.host){var hr=Math.max(3,.05*V.z);cx.fillStyle='#fff';cx.strokeStyle='#c0392b';cx.lineWidth=1.5;cx.beginPath();cx.arc(0,0,hr,0,7);cx.fill();cx.stroke();}}
-  cx.restore();
-  var lab=q.id+(q.host?' +H':'');
-  cx.fillStyle=test&&!inSel&&q.type!='ns'?'#8a8678':'#111';cx.font='bold '+(V.z>12?11:9)+'px Arial';cx.textAlign='center';cx.fillText(lab,X(q.x),Y(q.y)-Math.max(9,pw/2+5));});
+ // targets, drawn like the real thing from above (16 Dec): see drawTarget
+ S.targets.forEach(function(q){var isSel=UI.sel&&UI.sel.o===q,r=test?res[S.targets.indexOf(q)]:null,inSel=test&&lastRes.sel[q.id],tier=null;
+  if(test&&r&&q.type!='ns')tier=r.tier==1?'#14a844':r.tier==2?'#9be0b8':'#8a8d93';
+  var pw=drawTarget(q,tier,isSel?'#ffd54a':(UI.link&&UI.link===q?'#d35400':null)),lab=q.id+(q.host?' +H':'');
+  cx.fillStyle=test&&!inSel&&q.type!='ns'?'#8a8678':'#111';cx.font='bold '+(V.z>12?11:9)+'px Arial';cx.textAlign='center';cx.fillText(lab,X(q.x),Y(q.y)-Math.max(12,pw/2+7));});
+ drawStart();drawHandles();
  // build check warnings
  if(UI.check){S.targets.forEach(function(q){if(q.type=='ns'||possible(q))return;var rr=Math.max(14,tw(q)*V.z/2+8);cx.strokeStyle='#c0392b';cx.lineWidth=2;cx.setLineDash([4,3]);cx.beginPath();cx.arc(X(q.x),Y(q.y),rr,0,7);cx.stroke();cx.setLineDash([]);
   cx.fillStyle='#c0392b';cx.font='bold 11px Arial';cx.textAlign='center';cx.fillText('no line of sight',X(q.x),Y(q.y)+rr+12);});}
@@ -669,15 +729,23 @@ function statText(res){var el=document.getElementById('stat'),s='';
   s='In view '+n+' | standing '+c[1]+', lean only '+c[2]+', no shot '+c[0];}
  else{var tg=S.targets.filter(function(q){return q.type!='ns'}).length;s=S.walls.length+' walls, '+tg+' targets'+(S.targets.length-tg?' + '+(S.targets.length-tg)+' no-shoot':'')+', '+areaCount();}
  if(UI.check){var bad=S.targets.filter(function(q){return q.type!='ns'&&!possible(q)}).length;s+=bad?'  |  no line of sight: '+bad:'  |  all targets can be shot';}
- if(UI.sel&&UI.sel.k=='wall'){var q=UI.sel.o;s='Panel: '+q.type+', '+PANEL+' m  |  '+s;}
+  if(UI.sel&&UI.sel.k=='wall'){var q=UI.sel.o;s='Panel: '+q.type+', '+PANEL+' m  |  '+s;}
+  if(UI.sel&&UI.sel.k=='start'&&UI.mode=='build'){s='Start point, facing '+Math.round(UI.sel.o.face)+'\u00b0  |  '+s;}
  el.textContent=s;}
 // ================= hit testing =================
 function tol(px){return px/V.z}
 function segDist(p,a,b){var dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy,u=L2?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L2)):0;return Math.hypot(p[0]-(a[0]+u*dx),p[1]-(a[1]+u*dy));}
-function hit(p){var best=null,bd=1e9;
+function hit(p,noArea){var best=null,bd=1e9;
  S.targets.forEach(function(q){var d=Math.hypot(q.x-p[0],q.y-p[1]),r=Math.max(tw(q)/2,tol(16));if(d<r&&d<bd){bd=d;best={k:'target',o:q};}});if(best)return best;
- S.walls.forEach(function(q){var d=segDist(p,q.a,q.b);if(d<tol(14)&&d<bd){bd=d;best={k:'wall',o:q};}});if(best)return best;
+ var st=startOf();if(Math.hypot(st.x-p[0],st.y-p[1])<tol(startR()+4))return {k:'start',o:ensureStart()};
+ S.walls.forEach(function(q){var d=segDist(p,q.a,q.b);if(d<tol(14)&&d<bd){bd=d;best={k:'wall',o:q};}});if(best||noArea)return best;
  S.areas.forEach(function(a){if(inPoly(p,a.pts)||edgeNear(p,a.pts).d<tol(14))best={k:'area',o:a};});return best;}
+// ---- dropping a panel on a wall (CEO 16 Dec): a window, slot or door put over a panel takes its place instead of stacking;
+// over two panels it replaces the one it covers most
+function overlapFrac(n,w){var c=0;for(var i=0;i<=10;i++){var f=i/10,pt=[n.a[0]+(n.b[0]-n.a[0])*f,n.a[1]+(n.b[1]-n.a[1])*f];if(segDist(pt,w.a,w.b)<=.12)c++;}return c/11;}
+function coveredPanel(n,skip){var best=null,bf=.4;S.walls.forEach(function(w){if(w===n||(skip&&skip.indexOf(w)>=0))return;var f=overlapFrac(n,w);if(f>=bf+1e-9||(f>=bf&&!best)){if(!best||f>bf){bf=f;best=w;}}});return best;}
+function setWallType(w,ty){w.type=ty;if(ty!='door'){delete w.ds;delete w.dh;delete w.dw;}}
+function wname(ty){return {solid:'a solid wall',window:'a window',slot:'a slot',door:'a door'}[ty]||ty;}
 function handles(){var s=UI.sel,h=[];if(!s||s.k!='area')return h;var a=s.o;
  a.pts.forEach(function(p,i){h.push({p:p,w:'v',i:i});});for(var i=0;i<a.pts.length;i++)h.push({p:midOf(a,i),w:'m',i:i});return h;}
 // ================= snapping =================
@@ -714,47 +782,78 @@ cv.addEventListener('pointerup',upE);cv.addEventListener('pointercancel',upE);
 function down(e){var p=pw(e),sp=ps(e);
  if(LOCK&&UI.mode!='test'){drag={k:'pan',s0:sp,o0:[V.ox,V.oy]};return;}
 if(UI.mode=='test'){var hb=rotBall();if(Math.hypot((hb[0]-p[0])*V.z,(hb[1]-p[1])*V.z)<28){drag={k:'rot'};return;}drag={k:'feet',d0:p.slice(),f0:[P.fx,P.fy]};return;}
- var tool=UI.tool;
- if(tool=='select'){
-  var now=Date.now(),dbl=lastTap&&now-lastTap.t<420&&Math.hypot(sp[0]-lastTap.s[0],sp[1]-lastTap.s[1])<30;lastTap={t:now,s:sp};
-  if(dbl&&UI.sel&&UI.sel.k=='area'){var A=UI.sel.o,pre6=snapshot(),vi=-1;A.pts.forEach(function(q,i){if(Math.hypot((q[0]-p[0])*V.z,(q[1]-p[1])*V.z)<22)vi=i;});
-   if(vi>=0){if(A.pts.length>3){A.pts.splice(vi,1);commit(pre6);refresh(true);toast('Point removed');}lastTap=null;return;}
-   var ed=edgeNear(p,A.pts);if(ed.d<tol(22)){var ei=0;for(var i3=0;i3<A.pts.length;i3++){var q3=nearOn(p,A.pts[i3],A.pts[(i3+1)%A.pts.length]);if(Math.hypot(q3[0]-ed.p[0],q3[1]-ed.p[1])<1e-9){ei=i3;break;}}
-    A.pts.splice(ei+1,0,[gs(ed.p[0]),gs(ed.p[1])]);commit(pre6);refresh(true);lastTap=null;toast('Point added');return;}}
-  var hs=handles();for(var i=0;i<hs.length;i++){if(Math.hypot((hs[i].p[0]-p[0])*V.z,(hs[i].p[1]-p[1])*V.z)<22){var pre7=snapshot(),a7=UI.sel.o,hv=hs[i];
-   if(hv.w=='m'){var m=midOf(a7,hv.i);a7.pts.splice(hv.i+1,0,[m[0],m[1]]);drag={k:'vtx',i:hv.i+1,pre:pre7};}else drag={k:'vtx',i:hv.i,pre:pre7};ver++;draw();return;}}
-  var h=hit(p);if(h){UI.sel=h;refresh(true);drag={k:'move',pre:snapshot(),p0:p.slice(),o:h.o,kind:h.k,orig:JSON.parse(JSON.stringify(h.o))};return;}
-  UI.sel=null;refresh(true);drag={k:'pan',s0:sp,o0:[V.ox,V.oy]};return;}
- if(tool=='wall'){var a=snapPt(p,null,null);drag={k:'newwall',a:a,p0:p.slice(),pre:snapshot()};prev={k:'panels',list:[]};draw();return;}
- if(tool=='area'){var a2=[gs(p[0]),gs(p[1])];drag={k:'newarea',a:a2,pre:snapshot()};prev={k:'rect',x0:a2[0],y0:a2[1],x1:a2[0],y1:a2[1]};draw();return;}
- if(false){var pre4=snapshot(),pp={x:Math.min(LW,Math.max(0,gs(p[0]))),y:Math.min(LL,Math.max(0,gs(p[1])))};S.points.push(pp);UI.sel={k:'point',o:pp};drag={k:'move',pre:pre4,p0:p.slice(),o:pp,kind:'point',orig:JSON.parse(JSON.stringify(pp))};refresh(true);return;}
- if(tool=='target'){var pre=snapshot(),q=t(nextId(UI.ttype),UI.ttype,gs(p[0]),gs(p[1]),0,[]);q.x=Math.min(LW,Math.max(0,q.x));q.y=Math.min(LL,Math.max(0,q.y));S.targets.push(q);UI.sel={k:'target',o:q};drag={k:'move',pre:pre,p0:p.slice(),o:q,kind:'target',orig:JSON.parse(JSON.stringify(q))};refresh(true);return;}
+  var tool=UI.tool;
+  if(tool!='link'&&tool!='delete'){var gh=grabHandle(sp);if(gh){drag=gh;return;}}
+  if(tool=='select'){
+   var now=Date.now(),dbl=lastTap&&now-lastTap.t<420&&Math.hypot(sp[0]-lastTap.s[0],sp[1]-lastTap.s[1])<30;lastTap={t:now,s:sp};
+   if(dbl&&UI.sel&&UI.sel.k=='area'){var A=UI.sel.o,pre6=snapshot(),vi=-1;A.pts.forEach(function(q,i){if(Math.hypot((q[0]-p[0])*V.z,(q[1]-p[1])*V.z)<22)vi=i;});
+    if(vi>=0){if(A.pts.length>3){A.pts.splice(vi,1);commit(pre6);refresh(true);toast('Point removed');}lastTap=null;return;}
+    var ed=edgeNear(p,A.pts);if(ed.d<tol(22)){var ei=0;for(var i3=0;i3<A.pts.length;i3++){var q3=nearOn(p,A.pts[i3],A.pts[(i3+1)%A.pts.length]);if(Math.hypot(q3[0]-ed.p[0],q3[1]-ed.p[1])<1e-9){ei=i3;break;}}
+     A.pts.splice(ei+1,0,[gs(ed.p[0]),gs(ed.p[1])]);commit(pre6);refresh(true);lastTap=null;toast('Point added');return;}}
+   var hs=handles();for(var i=0;i<hs.length;i++){if(Math.hypot((hs[i].p[0]-p[0])*V.z,(hs[i].p[1]-p[1])*V.z)<22){var pre7=snapshot(),a7=UI.sel.o,hv=hs[i];
+    if(hv.w=='m'){var m=midOf(a7,hv.i);a7.pts.splice(hv.i+1,0,[m[0],m[1]]);drag={k:'vtx',i:hv.i+1,pre:pre7};}else drag={k:'vtx',i:hv.i,pre:pre7};ver++;draw();return;}}
+   var h=hit(p);if(h){UI.sel=h;refresh(true);drag=moveDrag(h,p);return;}
+   UI.sel=null;refresh(true);drag={k:'pan',s0:sp,o0:[V.ox,V.oy]};return;}
+  // Wall, Target, Shoot area and Start (CEO 16 Dec): tapping something already there picks it, whatever tool is on; tapping empty
+  // floor places a new one. Targets and the start point move straight away; a wall (or, with Shoot area, an area) waits: a tap picks
+  // it, touch and hold moves it, and dragging off it does the tool's own thing (a run of panels, a box, a new target).
+  if(tool=='wall'||tool=='target'||tool=='area'||tool=='start'){
+   var h2=hit(p,tool!='area');
+   if(h2&&(h2.k=='target'||h2.k=='start')){UI.sel=h2;refresh(true);drag=moveDrag(h2,p);return;}
+   if(h2){drag={k:'pend',h:h2,p0:p.slice(),s0:sp.slice(),cur:p.slice(),tm:setTimeout(holdNow,450)};return;}
+   startTool(p,sp);return;}
  if(tool=='link'){var hh=hit(p);var pre2=snapshot();
   if(hh&&hh.k=='target'){var q2=hh.o;if(TYPES[q2.type].act){UI.link=q2;toast('Now tap the target '+q2.id+' should activate');}
    else if(UI.link){var i2=UI.link.act.indexOf(q2.id);if(i2>=0){UI.link.act.splice(i2,1);toast('Link removed');}else{S.targets.forEach(function(z){var k=z.act.indexOf(q2.id);if(k>=0)z.act.splice(k,1);});UI.link.act.push(q2.id);toast(UI.link.id+' activates '+q2.id);}commit(pre2);}
    else toast('Tap a popper first');}
   else UI.link=null;refresh(true);return;}
  if(tool=='delete'){var d=hit(p);if(d){var pre3=snapshot();removeItem(d);commit(pre3);UI.sel=null;refresh(true);}return;}}
+function moveDrag(h,p){return {k:'move',pre:snapshot(),p0:p.slice(),o:h.o,kind:h.k,orig:JSON.parse(JSON.stringify(h.o))};}
+function startTool(p,sp){var tool=UI.tool;
+ if(tool=='wall'){var a=snapPt(p,null,null);UI.sel=null;drag={k:'newwall',a:a,p0:p.slice(),pre:snapshot()};prev={k:'panels',list:[]};refresh(true);return;}
+ if(tool=='area'){var a2=[gs(p[0]),gs(p[1])];drag={k:'newarea',a:a2,pre:snapshot()};prev={k:'rect',x0:a2[0],y0:a2[1],x1:a2[0],y1:a2[1]};draw();return;}
+ if(tool=='target'){var pre=snapshot(),q=t(nextId(UI.ttype),UI.ttype,gs(p[0]),gs(p[1]),0,[]);q.x=Math.min(LW,Math.max(0,q.x));q.y=Math.min(LL,Math.max(0,q.y));q.rot=faceRot(q);S.targets.push(q);UI.sel={k:'target',o:q};
+  drag={k:'move',pre:pre,p0:p.slice(),o:q,kind:'target',orig:JSON.parse(JSON.stringify(q)),isNew:true};refresh(true);return;}
+ if(tool=='start'){var pre8=snapshot(),old=startOf(),f=clampFeet(clampP([gs(p[0]),gs(p[1])]));S.start={x:f[0],y:f[1],face:old.face};UI.sel={k:'start',o:S.start};
+  drag={k:'move',pre:pre8,p0:p.slice(),o:S.start,kind:'start',orig:{x:f[0],y:f[1],face:old.face}};refresh(true);return;}}
+// touch and hold anything to move it, whatever tool is on (CEO 16 Dec)
+function holdNow(){var d=drag;if(!d||d.k!='pend')return;UI.sel=d.h;try{if(navigator.vibrate)navigator.vibrate(18);}catch(x){}drag=moveDrag(d.h,d.cur);drag.held=true;refresh(true);}
 function mv(e){if(!drag)return;var p=pw(e),sp=ps(e);
+  if(drag.k=='pend'){drag.cur=p.slice();if(Math.hypot(sp[0]-drag.s0[0],sp[1]-drag.s0[1])>8){clearTimeout(drag.tm);var d0=drag;drag=null;startTool(d0.p0,d0.s0);if(drag)mv(e);}return;}
+  if(drag.k=='turn'){var o=drag.o,c=drag.kind=='start'?(function(){var st=startOf();return [st.x,st.y];})():[o.x,o.y],vx=p[0]-c[0],vy=p[1]-c[1];
+   if(Math.hypot(vx,vy)>.05){if(drag.kind=='start')o.face=angD(Math.round(Math.atan2(vx,vy)*180/Math.PI/15)*15);else o.rot=((Math.round(Math.atan2(vx,-vy)*180/Math.PI/15)*15)%360+360)%360;}draw();return;}
+  if(drag.k=='swing'){var w=drag.o,pv=drag.piv,wx=p[0]-pv[0],wy=p[1]-pv[1];
+   if(Math.hypot(wx,wy)>.1){var an=Math.round(Math.atan2(wy,wx)/(Math.PI/12))*(Math.PI/12),hl=PANEL/2;w.x=pv[0]+Math.cos(an)*hl;w.y=pv[1]+Math.sin(an)*hl;w.rot=Math.round(((an*180/Math.PI+(drag.e=='a'?180:0))%360+360)%360);fixW(w);}
+   ver++;draw();return;}
  if(drag.k=='pan'){V.ox=drag.o0[0]+sp[0]-drag.s0[0];V.oy=drag.o0[1]+sp[1]-drag.s0[1];draw();viewMoved();return;}
- if(drag.k=='rot'){var vx=P.fx-p[0],vy=P.fy-p[1];if(Math.hypot(vx,vy)>.05){P.face=Math.max(-90,Math.min(90,Math.atan2(vx,vy)*180/Math.PI));testSync();}draw();return;}
+ if(drag.k=='rot'){var vx=P.fx-p[0],vy=P.fy-p[1];if(Math.hypot(vx,vy)>.05){P.face=angD(Math.atan2(vx,vy)*180/Math.PI);testSync();}draw();return;}
  if(drag.k=='feet'){var f=clampFeet([drag.f0[0]+p[0]-drag.d0[0],drag.f0[1]+p[1]-drag.d0[1]]);P.fx=f[0];P.fy=f[1];draw();return;}
  if(drag.k=='newarea'){var b2=[gs(p[0]),gs(p[1])];prev={k:'rect',x0:Math.min(drag.a[0],b2[0]),y0:Math.min(drag.a[1],b2[1]),x1:Math.max(drag.a[0],b2[0]),y1:Math.max(drag.a[1],b2[1])};draw();return;}
  if(drag.k=='vtx'){var q=clampP([gs(p[0]),gs(p[1])]);UI.sel.o.pts[drag.i]=q;ver++;draw();return;}
  if(drag.k=='newwall'){var run=panelRun(drag.a,p);prev={k:'panels',list:run};document.getElementById('stat').textContent=run.length?run.length+' panel'+(run.length==1?'':'s')+' ('+(run.length*PANEL).toFixed(1)+' m)':'Release to place 1 panel';draw();return;}
  if(drag.k=='move'){var dx=p[0]-drag.p0[0],dy=p[1]-drag.p0[1],o=drag.o,g=drag.orig;
   if(drag.kind=='target'){var np=clampP([gs(g.x+dx),gs(g.y+dy)]);o.x=np[0];o.y=np[1];}
-  else if(drag.kind=='wall'){var nc=clampP([gs(g.x+dx),gs(g.y+dy)]);o.x=nc[0];o.y=nc[1];fixW(o);alignEnds(o);}
+   else if(drag.kind=='wall'){var nc=clampP([gs(g.x+dx),gs(g.y+dy)]);o.x=nc[0];o.y=nc[1];fixW(o);alignEnds(o);}
+   else if(drag.kind=='start'){var sf=clampFeet(clampP([gs(g.x+dx),gs(g.y+dy)]));o.x=sf[0];o.y=sf[1];}
   else{var sx2=gs(dx),sy2=gs(dy),ok=g.pts.every(function(q){return q[0]+sx2>=0&&q[0]+sx2<=LW&&q[1]+sy2>=0&&q[1]+sy2<=LL;});if(ok)o.pts=g.pts.map(function(q){return [q[0]+sx2,q[1]+sy2];});}
   ver++;draw();return;}}
 function endDrag(e){if(!drag){return;}var d=drag;drag=null;
+  if(d.k=='pend'){clearTimeout(d.tm);var hw=d.h;
+   if(hw.k=='wall'&&UI.tool=='wall'&&UI.wtype!='solid'&&hw.o.type!=UI.wtype){var pw0=snapshot();setWallType(hw.o,UI.wtype);commit(pw0);UI.sel=null;toast('Panel swapped to '+wname(UI.wtype));}
+   else UI.sel=hw;refresh(true);return;}
+  if(d.k=='turn'||d.k=='swing'){commit(d.pre);refresh(true);return;}
+  if(d.k=='move'&&d.isNew&&d.kind=='target')d.o.rot=faceRot(d.o);
+  if(d.k=='move'&&d.kind=='wall'&&(Math.abs(d.o.x-d.orig.x)>1e-6||Math.abs(d.o.y-d.orig.y)>1e-6)){var cw=coveredPanel(d.o);
+   if(cw){setWallType(cw,d.o.type);doorCopy(d.o,cw);S.walls.splice(S.walls.indexOf(d.o),1);UI.sel={k:'wall',o:cw};toast('Panel swapped to '+wname(cw.type));}}
  if(d.k=='newarea'&&prev){var pa=prev;prev=null;if(pa.x1-pa.x0>=.5&&pa.y1-pa.y0>=.5){var a9={pts:[[pa.x0,pa.y0],[pa.x1,pa.y0],[pa.x1,pa.y1],[pa.x0,pa.y1]]};S.areas.push(a9);commit(d.pre);UI.sel={k:'area',o:a9};}refresh(true);return;}
  if(d.k=='newwall'){var list=prev&&prev.k=='panels'?prev.list:[];prev=null;
   if(!list.length){var c0=clampP([gs(d.p0[0]),gs(d.p0[1])]);list=[{x:c0[0],y:c0[1],rot:UI.wrot}];}
-  var last=null;list.forEach(function(q){var n=pn(q.x,q.y,q.rot,UI.wtype);S.walls.push(n);last=n;});if(list.length==1)alignEnds(last);commit(d.pre);UI.sel={k:'wall',o:last};refresh(true);return;}
+   var made=[],sw=0;list.forEach(function(q){var n=pn(q.x,q.y,q.rot,UI.wtype);if(list.length==1)alignEnds(n);var cv0=coveredPanel(n,made);
+    if(cv0){if(UI.wtype!='solid'&&cv0.type!=UI.wtype){setWallType(cv0,UI.wtype);sw++;}return;}S.walls.push(n);made.push(n);});
+   commit(d.pre);UI.sel=null;refresh(true);if(sw)toast(sw==1?'Panel swapped to '+wname(UI.wtype):sw+' panels swapped to '+UI.wtype+'s');return;}
  if(d.pre)commit(d.pre);
  if(UI.mode=='test'){draw();}else refresh(true);}
-function removeItem(h){if(h.k=='wall')S.walls.splice(S.walls.indexOf(h.o),1);else if(h.k=='area')S.areas.splice(S.areas.indexOf(h.o),1);
+function removeItem(h){if(h.k=='start'){S.start=null;return;}if(h.k=='wall')S.walls.splice(S.walls.indexOf(h.o),1);else if(h.k=='area')S.areas.splice(S.areas.indexOf(h.o),1);
  else{S.targets.splice(S.targets.indexOf(h.o),1);S.targets.forEach(function(z){var k=z.act.indexOf(h.o.id);if(k>=0)z.act.splice(k,1);});}}
 // ---- two fingers: build = pan/zoom, test = walk + turn
 function startTwo(){var a=ptrs[ids[0]],b=ptrs[ids[1]];two={s:[a.s.slice(),b.s.slice()],w:[a.w.slice(),b.w.slice()],o:[a.s.slice(),b.s.slice()],mode:null};}
@@ -765,40 +864,47 @@ function gesture(){raf=0;if(!two||ids.length<2)return;var A=ptrs[ids[0]],B=ptrs[
   V.ox+=m1[0]-m0[0];V.oy+=m1[1]-m0[1];var f=Math.max(7,Math.min(140,V.z*d1/d0))/V.z;V.ox=m1[0]-(m1[0]-V.ox)*f;V.oy=m1[1]-(m1[1]-V.oy)*f;V.z*=f;
   two.s=[A.s.slice(),B.s.slice()];two.w=[A.w.slice(),B.w.slice()];draw();viewMoved();return;}
  var lA=two.w[0],lB=two.w[1],a=A.w,b=B.w,pv=[lB[0]-lA[0],lB[1]-lA[1]],nv=[b[0]-a[0],b[1]-a[1]];
- if(Math.hypot(pv[0],pv[1])>.05&&Math.hypot(nv[0],nv[1])>.05){var dth=Math.atan2(pv[0]*nv[1]-pv[1]*nv[0],pv[0]*nv[0]+pv[1]*nv[1]);P.face=Math.max(-90,Math.min(90,P.face-dth*180/Math.PI));}
+ if(Math.hypot(pv[0],pv[1])>.05&&Math.hypot(nv[0],nv[1])>.05){var dth=Math.atan2(pv[0]*nv[1]-pv[1]*nv[0],pv[0]*nv[0]+pv[1]*nv[1]);P.face=angD(P.face-dth*180/Math.PI);}
  two.s=[A.s.slice(),B.s.slice()];two.w=[a.slice(),b.slice()];testSync();draw();}
 // ================= throttled shadow refresh =================
 function schedChk(){}
 // ================= UI: tools, bar =================
 function nextId(ty){var pre=TYPES[ty].pre,n=0;S.targets.forEach(function(q){if(q.id.indexOf(pre)==0){var k=+q.id.slice(pre.length);if(!isNaN(k)&&TYPES[q.type].pre==pre&&k>n)n=k;}});return pre+(n+1);}
-var toolDefs=[['select','Select'],['wall','Wall'],['target','Target'],['area','Shoot area'],['link','Link'],['delete','Delete']];
+var toolDefs=[['select','Select'],['wall','Wall'],['target','Target'],['area','Shoot area'],['start','Start'],['link','Link'],['delete','Delete']];
 function buildTools(){var el=document.getElementById('tools');if(UI.mode!='build'||LOCK){el.style.display='none';return;}el.style.display='flex';
  el.innerHTML=toolDefs.map(function(d){return '<button data-tool="'+d[0]+'" class="'+(UI.tool==d[0]?'on':'')+'">'+d[1]+'</button>'}).join('')+
   '<button data-a="undo" class="sq">&#8630;</button><button data-a="redo" class="sq">&#8631;</button><button data-a="newstage" class="'+(NEWASK?'clr':'')+'">'+(NEWASK?'Clear?':'New')+'</button>';}
 var NEWASK=0;
 function newStage(){var pre=snapshot();S={name:'',wallH:1.8,panel:PANEL,walls:[],targets:[],areas:[],based:null,sid:null,notes:'',plays:''};UI.sel=null;UI.link=null;UI.mode='build';commit(pre);ver++;fit();refresh();toast('New stage. Undo brings the last one back.');}
+// Mirror stage (CEO 16 Dec): everything flipped left to right; doors keep their hinge end and swing to the mirrored side
+function mirrorStage(){S.walls.forEach(function(q){var w=q.type=='door'?doorSet(q).w:0;q.x=LW-q.x;q.rot=((180-q.rot)%360+360)%360;fixW(q);if(q.type=='door')q.dw=-w;});
+ S.targets.forEach(function(q){q.x=LW-q.x;q.rot=((360-(q.rot||0))%360+360)%360;if(q.hp=='l')q.hp='r';else if(q.hp=='r')q.hp='l';});
+ S.areas.forEach(function(a){a.pts=a.pts.map(function(p){return [LW-p[0],p[1]];}).reverse();});
+ if(S.start){S.start.x=LW-S.start.x;S.start.face=angD(-S.start.face);}
+ P.fx=LW-P.fx;P.face=angD(-P.face);ver++;}
 function chip(a,txt,on){return '<button data-a="'+a+'" class="'+(on?'on':'')+'">'+txt+'</button>';}
 function canHost(q){return q.type=='classic'||q.type=='mini';}
 function buildBar(){var el=document.getElementById('bar'),h='';
  if(LOCK&&UI.mode=='build'){el.className='';el.innerHTML='<span class="txt" style="white-space:normal">Locked so it can\'t be changed. Drag to look around, pinch to zoom, or switch to Test to walk it.</span>';return;}el.className=UI.mode=='test'?'wrapbar':'';
- if(UI.mode=='test'){h='<label>Facing <span id="vf">'+Math.round(P.face)+'&deg;</span><input id="face" type="range" min="-90" max="90" value="'+P.face+'"></label>'+
+ if(UI.mode=='test'){h=chip('resetp','Reset to start')+'<label>Facing <span id="vf">'+Math.round(P.face)+'&deg;</span><input id="face" type="range" min="-180" max="180" value="'+P.face+'"></label>'+
   '<label>View angle <span id="vv">'+P.fov+'&deg;</span><input id="fov" type="range" min="10" max="180" value="'+P.fov+'"></label>'+
-  '<label class="chk"><input type="checkbox" id="all"'+(P.all?' checked':'')+'>All targets</label>'+chip('resetp','Reset')+
-  '<span class="txt full" style="white-space:normal">One finger nudges the shooter inside the red shooting area. Two fingers pinch/drag to zoom and move the stage. Drag the blue ball behind the player (or the Facing slider) to turn. Keys: arrows move, Q/E turn.</span>';}
- else{var s=UI.sel,tool=UI.tool;
-  if(tool=='wall'){h=WTYPES.map(function(w){return chip('wt:'+w[0],w[1],UI.wtype==w[0])}).join('')+''+chip('wr:0','Across',UI.wrot==0)+chip('wr:90','Along',UI.wrot==90)+'<span class="txt">Tap = one panel ('+PANEL+' m). Drag = a run of panels.</span>';}
-  else if(tool=='target'){h=TORDER.map(function(k){return chip('tt:'+k,TYPES[k].n+' '+Math.round(TYPES[k].w*1000)+'mm',UI.ttype==k)}).join('')+'<span class="txt">Tap the stage to place.</span>';}
-  else if(tool=='area'){h='<span class="txt">Drag a box for the shooting area. Then Select it to add corner points.</span>';}
-  else if(tool=='link'){h='<span class="txt">'+(UI.link?'Popper '+UI.link.id+' selected: tap a target to link / unlink it (active: '+(UI.link.act.join(', ')||'none')+')':'Tap a popper, then the target it activates.')+'</span>';}
+  '<span class="txt full" style="white-space:normal">One finger moves the shooter inside the red shooting area. Two fingers pinch/drag to zoom and move the stage. Drag the blue ball behind the shooter (or the Facing slider) to turn. Reset to start puts you back on the start point. Keys: arrows move, Q/E turn.</span>';}
+ else{var s=UI.sel,tool=UI.tool,L45=chip('rl','&#8634; 45'),R45=chip('rr','45 &#8635;');
+  if(tool=='link'){h='<span class="txt">'+(UI.link?'Popper '+UI.link.id+' selected: tap a target to link / unlink it (active: '+(UI.link.act.join(', ')||'none')+')':'Tap a popper, then the target it activates.')+'</span>';}
   else if(tool=='delete'){h='<span class="txt">Tap anything to delete it.</span>';}
-  else if(s&&s.k=='wall'){h=WTYPES.map(function(w){return chip('swt:'+w[0],w[1],s.o.type==w[0])}).join('')+(s.o.type=='door'?doorChips(s.o):'')+chip('wr90','&#8635; 90')+chip('wrm','&#8634; 15')+chip('wrp','15 &#8635;')+chip('wdup','Copy')+chip('del','Delete');}
-  else if(s&&s.k=='target'){h=TORDER.map(function(k){return chip('stt:'+k,TYPES[k].n,s.o.type==k)}).join('')+(canHost(s.o)?chip('host',(s.o.host?'&#9745;':'&#9744;')+' Hostage plate',!!s.o.host):'')+chip('rotm','&#8634; 15')+chip('rotp','15 &#8635;')+chip('dup','Copy')+chip('del','Delete')+'<span class="txt">'+s.o.id+(s.o.host?' with hostage plate':'')+(s.o.act.length?' activates '+s.o.act.join(', '):'')+' | rot '+Math.round(s.o.rot)+'&deg;</span>';}
+  else if(s&&s.k=='target'){h=L45+R45+chip('face','Face the shooter')+chip('dup','Copy')+chip('del','Delete')+TORDER.map(function(k){return chip('stt:'+k,TYPES[k].n,s.o.type==k)}).join('')+(canHost(s.o)?chip('host',(s.o.host?'&#9745;':'&#9744;')+' Hostage plate',!!s.o.host):'')+'<span class="txt">'+s.o.id+(s.o.host?' with hostage plate':'')+(s.o.act.length?' activates '+s.o.act.join(', '):'')+'. Drag the blue arrow to turn it.</span>';}
+  else if(s&&s.k=='wall'){h=L45+R45+chip('wdup','Copy')+chip('del','Delete')+WTYPES.map(function(w){return chip('swt:'+w[0],w[1],s.o.type==w[0])}).join('')+(s.o.type=='door'?doorChips(s.o):'')+'<span class="txt">Drag a round end to swing it round the other end.</span>';}
+  else if(s&&s.k=='start'){h=L45+R45+chip('del','Delete')+'<span class="txt">Start point: Test, Reset to start and the 3D mode start here, facing its arrow. Drag it to move it, drag the blue arrow to turn it.</span>';}
   else if(s&&s.k=='area'){h=chip('del','Delete')+'<span class="txt">'+(s.o.pass?'Passage':'Shooting area')+', '+s.o.pts.length+' points. Drag a white dot to reshape, drag a + to add a point, double-tap a line to add one, double-tap a dot to remove it.</span>';}
-  else h='<span class="txt">Select: tap to pick, drag to move. Drag empty space to pan; pinch to zoom.</span>';}
+  else if(tool=='wall'){h=WTYPES.map(function(w){return chip('wt:'+w[0],w[1],UI.wtype==w[0])}).join('')+chip('wr:0','Across',UI.wrot==0)+chip('wr:90','Along',UI.wrot==90)+'<span class="txt">Tap = one panel ('+PANEL+' m). Drag = a run of panels. With Window, Slot or Door picked, tap a wall panel to swap it.</span>';}
+  else if(tool=='target'){h=TORDER.map(function(k){return chip('tt:'+k,TYPES[k].n+' '+Math.round(TYPES[k].w*1000)+'mm',UI.ttype==k)}).join('')+'<span class="txt">Tap the stage to place. It turns to face the shooting area.</span>';}
+  else if(tool=='area'){h='<span class="txt">Drag a box for the shooting area. Then Select it to add corner points.</span>';}
+  else if(tool=='start'){h='<span class="txt">Tap inside a red shooting area to put the start point there. There\'s one per stage.</span>';}
+  else h=chip('mirror','&#8646; Mirror stage')+'<span class="txt">Select: tap to pick, drag to move. Touch and hold to move with any tool. Drag empty space to pan; pinch to zoom.</span>';}
  el.innerHTML=h;
  var f=document.getElementById('face');if(f){f.oninput=function(){P.face=+f.value;testSync();draw();};}
  var v=document.getElementById('fov');if(v){v.oninput=function(){P.fov=+v.value;testSync();draw();};}
- var al=document.getElementById('all');if(al){al.onchange=function(){P.all=al.checked;draw();};}}
+ }
 function testSync(){var a=document.getElementById('vf'),b=document.getElementById('vv'),f=document.getElementById('face');if(a)a.innerHTML=Math.round(P.face)+'&deg;';if(b)b.innerHTML=P.fov+'&deg;';if(f)f.value=P.face;}
 function refresh(keepView){refresh0(keepView);trAfter();}
 function refresh0(keepView){buildTools();buildBar();document.getElementById('name').value=S.name;document.getElementById('shd').className=UI.check?'on':'';
@@ -807,20 +913,19 @@ document.getElementById('bar').addEventListener('click',function(e){var b=e.targ
  if(a.indexOf('wt:')==0){UI.wtype=a.slice(3);}
  else if(a.indexOf('tt:')==0){UI.ttype=a.slice(3);}
  else if(a.indexOf('swt:')==0&&s){s.o.type=a.slice(4);commit(pre);}
- else if(a.indexOf('stt:')==0&&s){var nt=a.slice(4);if(!TYPES[nt].act)s.o.act=[];if(TYPES[nt].pre!=TYPES[s.o.type].pre){S.targets.forEach(function(z){var k=z.act.indexOf(s.o.id);if(k>=0)z.act.splice(k,1);});s.o.id=nextId(nt);}s.o.type=nt;if(!canHost(s.o))delete s.o.host;commit(pre);}
+  else if(a.indexOf('stt:')==0&&s){var nt=a.slice(4);UI.ttype=nt;if(!TYPES[nt].act)s.o.act=[];if(TYPES[nt].pre!=TYPES[s.o.type].pre){S.targets.forEach(function(z){var k=z.act.indexOf(s.o.id);if(k>=0)z.act.splice(k,1);});s.o.id=nextId(nt);}s.o.type=nt;if(!canHost(s.o))delete s.o.host;commit(pre);}
  else if(a=='host'&&s){if(s.o.host)delete s.o.host;else s.o.host=true;commit(pre);}
- else if(a=='rotm'&&s){s.o.rot=(s.o.rot+15)%360;commit(pre);}   // rot is anticlockwise on screen
- else if(a=='rotp'&&s){s.o.rot=(s.o.rot-15+360)%360;commit(pre);}
+  else if((a=='rl'||a=='rr')&&s){var dd=a=='rl'?45:-45;   // rot is anticlockwise on screen; the start point's face is clockwise
+   if(s.k=='start')s.o.face=angD(s.o.face-dd);else{s.o.rot=((s.o.rot+dd)%360+360)%360;if(s.k=='wall'){fixW(s.o);alignEnds(s.o);}}commit(pre);}
+  else if(a=='face'&&s){s.o.rot=faceRot(s.o);commit(pre);}
+  else if(a=='mirror'){mirrorStage();commit(pre);toast('Mirrored left to right. Undo flips it back.');}
  else if(a=='dup'&&s){var c=JSON.parse(JSON.stringify(s.o));c.id=nextId(c.type);c.x=Math.min(LW,c.x+.5);c.y=Math.min(LL,c.y+.5);c.act=[];S.targets.push(c);UI.sel={k:'target',o:c};commit(pre);}
- else if(a=='del'&&s){removeItem(s);UI.sel=null;commit(pre);}
+  else if(a=='del'&&s){removeItem(s);UI.sel=null;commit(pre);if(s.k=='start')toast('Start point back in the middle of the first shooting area');}
  else if(a.indexOf('dst:')==0&&s){s.o.ds=a.slice(4);commit(pre);}
  else if(a=='dhg'&&s){if(s.o.dh)delete s.o.dh;else s.o.dh=1;commit(pre);}
  else if(a=='dsw'&&s){s.o.dw=-doorSet(s.o).w;commit(pre);}
- else if(a=='resetp'){var z=zones()[0],cc=z.pts.reduce(function(u,q){return [u[0]+q[0]/z.pts.length,u[1]+q[1]/z.pts.length]},[0,0]);P.fx=cc[0];P.fy=cc[1];syncFeet();P.face=0;}
+  else if(a=='resetp'){goStart();}
  else if(a.indexOf('wr:')==0){UI.wrot=+a.slice(3);}
- else if(a=='wr90'&&s){s.o.rot=(s.o.rot+90)%360;fixW(s.o);alignEnds(s.o);commit(pre);}
- else if(a=='wrm'&&s){s.o.rot=(s.o.rot+15)%360;fixW(s.o);alignEnds(s.o);commit(pre);}
- else if(a=='wrp'&&s){s.o.rot=(s.o.rot-15+360)%360;fixW(s.o);alignEnds(s.o);commit(pre);}
  else if(a=='wdup'&&s){var r2=s.o.rot*Math.PI/180,c2=doorCopy(s.o,pn(s.o.x+Math.cos(r2)*PANEL,s.o.y+Math.sin(r2)*PANEL,s.o.rot,s.o.type));S.walls.push(c2);UI.sel={k:'wall',o:c2};commit(pre);}
  refresh();});
 document.getElementById('tools').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;var tl=b.getAttribute('data-tool'),a=b.getAttribute('data-a');
@@ -828,7 +933,7 @@ document.getElementById('tools').addEventListener('click',function(e){var b=e.ta
  if(NEWASK){clearTimeout(NEWASK);NEWASK=0;}
  if(tl){UI.tool=tl;UI.link=null;if(tl!='select')UI.sel=null;}else if(a=='undo')return doUndo();else if(a=='redo')return doRedo();refresh();});
 document.getElementById('mBuild').onclick=function(){UI.mode='build';refresh();};
-document.getElementById('mTest').onclick=function(){UI.mode='test';UI.sel=null;prev=null;syncFeet();refresh();};
+document.getElementById('mTest').onclick=function(){UI.mode='test';UI.sel=null;prev=null;goStart();refresh();};
 document.getElementById('shd').onclick=function(){UI.check=!UI.check;refresh();};
 document.getElementById('zin').onclick=function(){zoomAt(1.3,CW/2,CH/2);};
 document.getElementById('zout').onclick=function(){zoomAt(1/1.3,CW/2,CH/2);};
@@ -1977,7 +2082,7 @@ function loadList(){if(!API){PUB=EXAMPLES;LIST.src='ex';LIST.t=Date.now();render
   .catch(function(){LIST.off=true;renderStages();});}
 // ---------- opening a stage from the list: it opens in Test; other people's stages have Build padlocked ----------
 var LOCK=null,STASH=null;
-function centreFeet(){var z=zones()[0],cc=z.pts.reduce(function(u,q){return [u[0]+q[0]/z.pts.length,u[1]+q[1]/z.pts.length];},[0,0]);P.fx=cc[0];P.fy=cc[1];syncFeet();P.face=0;}
+function centreFeet(){goStart();}
 function hasStuff(o){return !!((o.walls&&o.walls.length)||(o.targets&&o.targets.length));}
 // keeps the stage you were working on in My stages before something else takes its place
 function keepOwn(){var snap=LOCK?STASH.snap:snapshot(),own=JSON.parse(snap),kept='';
@@ -1998,7 +2103,8 @@ function showLockMsg(){var m=el('lockmsg');m.innerHTML='<p><b>Sorry, you can\'t 
 function hideLockMsg(){var m=el('lockmsg');if(m)m.style.display='none';}
 function canon(o){return JSON.stringify({w:(o.walls||[]).map(function(q){return [+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),q.type].concat(q.type=='door'?[q.ds||'',q.dh?1:0,q.dw||0]:[]);}),
  t:(o.targets||[]).map(function(q){return [q.id,q.type,+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),(q.act||[]).join(','),q.host?1:0];}),
- a:(o.areas||[]).map(function(a){return a.pts.map(function(p){return [+(+p[0]).toFixed(2),+(+p[1]).toFixed(2)];});})});}
+  a:(o.areas||[]).map(function(a){return a.pts.map(function(p){return [+(+p[0]).toFixed(2),+(+p[1]).toFixed(2)];});}),
+  s:o.start?[+(+o.start.x).toFixed(2),+(+o.start.y).toFixed(2),Math.round(o.start.face||0)]:0});}
 function hashOf(s){var h=5381;for(var i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h.toString(36);}
 function unchangedRemix(){return !!(S.based&&S.based.sig==hashOf(canon(JSON.parse(snapshot()))));}
 function doRemix(){var r=LOCK.r,kept=keepOwn();hideLockMsg();
@@ -2044,7 +2150,7 @@ function ownSent(){return !!(S.sid&&mine()[S.sid]);}
 function mainPage(){var l=lib(),names=Object.keys(l),h=shTop('Menu');
  if(LOCK)h+='<div class="trial">You are looking at <b>#'+LOCK.r.n+' '+hx(dispName(LOCK.r))+'</b>. It\'s someone else\'s, so Build is locked.</div><div class="big"><button class="pri wide" data-s="share">Share this stage</button><button class="wide" data-s="closestage">Close it and go back to my stage</button></div>';
  else h+='<h3>This stage</h3><div class="big"><button class="pri wide" data-s="send">'+(ownSent()?'Send changes to Tac Rooms':'Send to Tac Rooms')+'</button><button data-s="savelib">Save to My stages</button><button data-s="share">Share with a mate</button>'+
-  '<button class="ghost" data-s="new">New blank stage</button><button class="ghost" data-s="sample">Load the example</button></div>';
+  '<button class="ghost" data-s="mirror">Mirror left to right</button><button class="ghost" data-s="new">New blank stage</button><button class="ghost" data-s="sample">Load the example</button></div>';
  h+='<h3>My stages</h3>'+(names.length?names.map(function(n){return '<div class="item"><span>'+hx(n)+'</span><button data-s="open" data-n="'+encodeURIComponent(n)+'">Open</button><button class="ghost" data-s="rm" data-n="'+encodeURIComponent(n)+'">Delete</button></div>';}).join(''):'<p class="empty">Nothing saved yet. The stage you are working on is also kept on this phone by itself.</p>')+
   '<div class="row"><button class="ghost" data-s="openfile">Open a stage file a mate sent you</button><input type="file" id="fileIn" accept=".json,application/json,text/plain" hidden></div>';
  h+='<h3>Feedback</h3><p class="hint">Tell us what you think: the app, the stages, how it plays, the rules, anything.</p><div class="big"><button class="wide" data-s="feedback">Leave feedback</button></div>';
@@ -2126,7 +2232,8 @@ sheet.addEventListener('click',function(e){var b=e.target.closest('button');if(!
  if(a=='closestage'){closeLocked();UI.mode='build';closeSheet();fit();draw();return;}
  if(LOCK&&(a=='new'||a=='sample'||a=='open'))closeLocked();
  if(a=='new'){var pre=snapshot();S={name:'',wallH:1.8,panel:PANEL,walls:[],targets:[],areas:[],based:null,sid:null,notes:'',plays:''};UI.sel=null;UI.mode='build';commit(pre);ver++;closeSheet();fit();refresh();toast('New stage');return;}
- if(a=='sample'){var pre0=snapshot();load(JSON.stringify(sample()));commit(pre0);ver++;UI.mode='build';closeSheet();fit();refresh();return;}
+  if(a=='mirror'){if(LOCK)return;var prm=snapshot();mirrorStage();commit(prm);closeSheet();toast('Mirrored left to right. Undo flips it back.');return;}
+  if(a=='sample'){var pre0=snapshot();load(JSON.stringify(sample()));commit(pre0);ver++;UI.mode='build';closeSheet();fit();refresh();return;}
  if(a=='savelib'){var l=lib(),key=S.name||'Untitled stage';l[key]=snapshot();saveLib(l);toast('Saved to My stages');mainPage();return;}
  if(a=='open'){var l2=lib();if(l2[n]){var pre1=snapshot();load(l2[n]);commit(pre1);ver++;UI.mode='build';closeSheet();fit();refresh();}return;}
  if(a=='rm'){b.textContent='Tap again';b.setAttribute('data-s','rm2');b.className='warn';return;}
@@ -2221,8 +2328,8 @@ function logoHtml(pre){var b=el('splash').querySelector('.bx');if(!b)return '';
 var LOGO_M='';
 // the 3D mode (an easter egg for now): its code and models load only when it's opened
 function open3D(){if(location.protocol=='file:'){toast('The 3D mode runs on the website, not from a saved copy.');return;}
- toast('Opening the 3D mode');var st=JSON.parse(snapshot());
- import('./3d/td.js?v='+PVER).then(function(m){m.open({stage:st,panel:PANEL,feet:[P.fx,P.fy],face:P.face,onClose:function(){draw();}});})
+  toast('Opening the 3D mode');var st=JSON.parse(snapshot()),sp=startOf();
+  import('./3d/td.js?v='+PVER).then(function(m){m.open({stage:st,panel:PANEL,feet:[sp.x,sp.y],face:sp.face,onClose:function(){draw();}});})
   .catch(function(e){try{console.error(e);}catch(x){}toast('The 3D mode couldn\'t load.');});}
 (function(){var h=el('hlogo');if(h)h.innerHTML=logoHtml('hl');LOGO_M=logoHtml('ml');
  var taps=[];if(h)h.addEventListener('click',function(){var t=Date.now();taps=taps.filter(function(x){return t-x<700;});taps.push(t);
@@ -2250,20 +2357,24 @@ var HF={ // face-on, 40 x 48
  slot:function(){return HF.solid()+'<rect x="17.5" y="9" width="5" height="26" fill="#0b0716" stroke="#c07bd8" stroke-width="1.6"/>';},
  door:function(){return '<rect x="3" y="4" width="5" height="40" fill="#8a5a2b" stroke="#3b230d"/><rect x="32" y="4" width="5" height="40" fill="#8a5a2b" stroke="#3b230d"/><rect x="3" y="4" width="34" height="4" fill="#8a5a2b" stroke="#3b230d"/><path d="M8 44H32" stroke="#4caf7a" stroke-width="2" stroke-dasharray="4 3"/>';}
 };
-var HM={ // map symbols, 44 x 26, drawn like the planner draws them
- bar:function(c,w){return '<rect x="'+(22-w/2)+'" y="10.5" width="'+w+'" height="5" fill="'+c+'" stroke="#222" stroke-width="1"/>';},
- classic:function(){return HM.bar('#c9a56b',30);},mini:function(){return HM.bar('#c9a56b',20);},
- ns:function(){return HM.bar('#f6f6f6',30)+'<path d="M7 8.5L37 17.5M37 8.5L7 17.5" stroke="#c0392b" stroke-width="1.4"/>';},
- host:function(){return HM.bar('#c9a56b',30)+'<circle cx="22" cy="13" r="3.4" fill="#fff" stroke="#c0392b" stroke-width="1.3"/>';},
- popper:function(){return '<circle cx="22" cy="13" r="6" fill="#d06a3a" stroke="#222"/>';},
- supermini:function(){return '<circle cx="22" cy="13" r="3.4" fill="#d06a3a" stroke="#222"/>';},
- plate:function(){return '<circle cx="22" cy="13" r="7" fill="#7d8794" stroke="#222"/>';},
+var HM={ // map symbols, 44 x 26, drawn like the planner draws them (from above: face at the bottom, legs behind at the top)
+ tgt:function(w,face,lo,extra){var x0=22-w/2,leg=function(x){return '<rect x="'+(x-2)+'" y="6" width="4" height="4" fill="#efece4" stroke="#6b6455" stroke-width=".8"/>';};
+  return leg(22-lo)+leg(22+lo)+'<rect x="'+x0+'" y="10" width="'+w+'" height="3.5" fill="#111"/>'+(face?'<rect x="'+(x0+.5)+'" y="13.5" width="'+(w-1)+'" height="2.6" fill="'+face+'" stroke="#7a6040" stroke-width=".6"/>':'')+(extra||'');},
+ tape:function(x0,y,w,h){var o='<rect x="'+x0+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="#fff" stroke="#666" stroke-width=".6"/>';for(var x=x0+1;x<x0+w-h-2;x+=4)o+='<path d="M'+x+' '+(y+h)+'l2 0l'+h+' -'+h+'l-2 0z" fill="#d62828"/>';return o;},
+ steel:function(w,c){return '<rect x="20" y="7" width="4" height="5" fill="#efece4" stroke="#6b6455" stroke-width=".8"/><rect x="'+(22-w/2)+'" y="12.5" width="'+w+'" height="3" fill="'+c+'" stroke="#2b2f36" stroke-width=".8"/>';},
+ classic:function(){return HM.tgt(30,'#d2b48c',11);},mini:function(){return HM.tgt(20,'#d2b48c',8.4);},
+ ns:function(){return HM.tgt(30,null,11,HM.tape(7.5,13.5,29,3.4));},
+ host:function(){return HM.tgt(30,'#d2b48c',11,'<rect x="7" y="17.4" width="30" height="2.6" fill="#fff" stroke="#777" stroke-width=".6"/><rect x="16" y="17.4" width="12" height="2.6" fill="#d62828"/>');},
+ popper:function(){return HM.steel(14,'#d06a3a');},
+ supermini:function(){return HM.steel(9,'#d06a3a');},
+ plate:function(){return HM.steel(17,'#7d8794');},
+ start:function(){return '<circle cx="22" cy="13" r="10" fill="rgba(255,255,255,.6)" stroke="#111" stroke-width="1.4"/><path d="M22 3.8L30.9 10.2L24.1 13.6V19.7H19.9V13.6L13.1 10.2Z" fill="#111"/>';},
  wall:function(t){var col={solid:'#8a5a2b',window:'#4a90d9',slot:'#c07bd8',door:'#4caf7a'}[t];if(t=='solid')return '<rect x="4" y="10" width="36" height="6" fill="'+col+'" stroke="rgba(0,0,0,.45)"/>';
   return '<rect x="4" y="10" width="6.5" height="6" fill="#8a5a2b"/><rect x="33.5" y="10" width="6.5" height="6" fill="#8a5a2b"/><path d="M10.5 13H33.5" stroke="'+col+'" stroke-width="2.7" stroke-dasharray="6 3"/><rect x="4" y="10" width="36" height="6" fill="none" stroke="rgba(0,0,0,.45)"/>';},
  area:function(){return '<rect x="5" y="4" width="34" height="18" fill="rgba(200,40,40,.16)" stroke="#c0392b" stroke-width="2"/>';},
  link:function(){return '<circle cx="8" cy="13" r="5" fill="#d06a3a" stroke="#222"/><path d="M14 13H31" stroke="#d35400" stroke-width="1.6" stroke-dasharray="5 4"/><path d="M31 9L37 13L31 17Z" fill="#d35400"/>';},
  shooter:function(){return '<ellipse cx="18" cy="13" rx="9" ry="4.5" fill="#2b4a8a"/><circle cx="18" cy="13" r="4" fill="#f2c9a0" stroke="#223"/><path d="M18 13V5" stroke="#223" stroke-width="2"/><path d="M18 13H33" stroke="#4a7bd0" stroke-width="2"/><circle cx="35" cy="13" r="5" fill="#4a7bd0" stroke="#fff" stroke-width="1.5"/>';},
- tcol:function(c){return HM.bar(c,30);}
+ tcol:function(c){return HM.tgt(30,c,11);}
 };
 var HG={ // gestures, 56 x 40: a finger tip with speed lines and an arrow, like the old Android hints
  tip:function(x,y){return '<circle cx="'+x+'" cy="'+y+'" r="7" fill="rgba(34,228,255,.18)" stroke="#22e4ff" stroke-width="1.6"/>';},
@@ -2286,26 +2397,27 @@ function hb(t){return '<span class="hbn">'+t+'</span>';}
 var HPAGES=[['build','Build','Draw your stage: walls, targets and the shooting area.'],['test','Test','Stand in the shooting area and see what you can shoot from each spot.'],['stages','Stages','Stages from the community: open one, walk it, rate it or remix it.'],['menu','Menu','Send, save or share your stage, open a file, leave feedback, settings.']];
 function helpPages(cur){return hsec('The pages','<div class="hl">'+HPAGES.map(function(p){return '<div class="hr'+(p[0]==cur?' cur':'')+'"><span class="hk">'+p[1]+'</span><span class="ht">'+p[2]+'</span></div>';}).join('')+'</div>');}
 var HPARTS=[['Classic target','classic',HM.classic,'Paper target, 2 hits. 10 points.'],['Mini target','mini',HM.mini,'Smaller paper target, 2 hits.'],
- ['Hostage plate','host',HM.host,'A white plate over a Classic or Mini. Hitting it costs you.'],['No-shoot','ns',HM.ns,'A civilian target. Don\'t shoot it.'],
+ ['Hostage plate','host',HM.host,'A white plate over a Classic or Mini (the red band on the map). Hitting it costs you.'],['No-shoot','ns',HM.ns,'A civilian target, striped like danger tape on the map. Don\'t shoot it.'],
  ['Popper','popper',HM.popper,'Knock it down, 1 hit. It can bring up another target.'],['Super mini popper','supermini',HM.supermini,'A tiny popper, 1 hit.'],
  ['Plate','plate',HM.plate,'Steel plate, 1 hit.'],['Solid wall','solid',function(){return HM.wall('solid');},'A wall panel. You can\'t see or shoot through it.'],
  ['Window','window',function(){return HM.wall('window');},'A panel with a window to shoot through.'],['Slot','slot',function(){return HM.wall('slot');},'A panel with a narrow port to shoot through.'],
  ['Door','door',function(){return HM.wall('door');},'A doorway. Pick it to set it Ajar or Closed and to flip the hinge side and the swing side.'],['Shooting area','',HM.area,'Where the shooter can stand. They can lean 0.4 m past its edge. Areas that don\'t touch get a 1 m passage: tap Make it for me.'],
- ['Popper link','',HM.link,'The orange arrow: hitting the popper brings up the target it points at.']];
+ ['Popper link','',HM.link,'The orange arrow: hitting the popper brings up the target it points at.'],
+ ['Start point','',HM.start,'Where the shooter starts, facing the arrow. Test, Reset to start and the 3D mode all start here.']];
 function helpHtml(pg){var h='';
  h+=helpPages(pg);
  if(pg=='build'){
-  h+=hsec('Quick start',hgest([['tap','Tap to pick something, or to place a new wall or target.'],['slide','Drag to move what you picked. Drag empty space to move the stage.'],['pinch','Pinch to zoom in and out.'],['two','Two fingers drag the stage around.']]));
-  h+=hsec('Buttons',hrows([[hb('Select'),'Pick and move things. Picked things show their own buttons at the bottom.'],[hb('Wall'),'Tap for one panel, drag for a run of panels. Pick solid, window, slot or door at the bottom.'],[hb('Target'),'Pick a type at the bottom, then tap the stage to place it.'],[hb('Shoot area'),'Drag a box where the shooter stands.'],[hb('Link'),'Tap a popper, then the target it brings up.'],[hb('Delete'),'Tap anything to remove it.'],[hb('&#8630; &#8631;'),'Undo and redo.'],[hb('+ &minus; Fit'),'Zoom in, out, or fit the whole lane.'],[hb('Shadow'),'Greys out what can\'t be seen from anywhere in the shooting area, and rings targets that can\'t be shot.']]));
+   h+=hsec('Quick start',hgest([['tap','Tap something to pick it, whatever tool is on. Tap empty floor to place a new wall, target or start point.'],['hold','Touch and hold anything to move it, whatever tool is on.'],['slide','Drag to move what you picked. Drag the blue arrow out the front of a target or the start point to turn it. Drag a round end of a wall to swing it.'],['pinch','Pinch to zoom in and out.'],['two','Two fingers drag the stage around.']]));
+  h+=hsec('Buttons',hrows([[hb('Select'),'Pick and move things. Picked things show their own buttons at the bottom.'],[hb('Wall'),'Tap for one panel, drag for a run of panels. Pick solid, window, slot or door at the bottom. With window, slot or door picked, tap a wall panel to swap it.'],[hb('Target'),'Pick a type at the bottom, then tap the stage to place it. It turns to face the nearest point of the shooting area.'],[hb('Shoot area'),'Drag a box where the shooter stands.'],[hb('Start'),'Tap inside the shooting area to put the start point there. One per stage.'],[hb('Link'),'Tap a popper, then the target it brings up.'],[hb('Delete'),'Tap anything to remove it.'],[hb('&#8634; 45 &nbsp;45 &#8635;'),'Turn what you picked 45 degrees.'],[hb('Face the shooter'),'Turns a picked target to face the nearest point of the shooting area.'],[hb('Mirror stage'),'Flips the whole stage left to right. It shows at the bottom when nothing is picked, and in the Menu.'],[hb('&#8630; &#8631;'),'Undo and redo.'],[hb('+ &minus; Fit'),'Zoom in, out, or fit the whole lane.'],[hb('Shadow'),'Greys out what can\'t be seen from anywhere in the shooting area, and rings targets that can\'t be shot.']]));
   h+=hsec('The parts',hparts(HPARTS));}
  else if(pg=='test'||pg=='locked'){
   h+=hsec('Quick start',hgest([['slide','One finger moves the shooter around the shooting area.'],['hold','Drag the blue ball behind the shooter to turn them.'],['pinch','Pinch to zoom in and out.'],['two','Two fingers drag the stage around.']]));
-  var tb=[[hb('Facing'),'Turns the shooter left or right.'],[hb('View angle'),'How wide the shooter looks. Targets outside it are faded.'],[hb('All targets'),'Shows every target, wherever the shooter faces.'],[hb('Reset'),'Puts the shooter back in the middle of the shooting area.']];
+  var tb=[[hb('Reset to start'),'Puts the shooter back on the start point, facing its arrow.'],[hb('Facing'),'Turns the shooter left or right.'],[hb('View angle'),'How wide the shooter looks. Targets outside it are faded.']];
   if(pg=='locked')tb=[[hb('&#128274; Build'),'Other people\'s stages are locked. Tap it to remix the stage into your own copy.'],[hb('Rate'),'Give it 1 to 5 gel balls.'],[hb('Reviews'),'Read what others thought, or write your own.'],[hb('Remix'),'Make your own copy to change and send.'],[hb('Close'),'Back to the Stages list.'],[hb('<span class="eye">&#128065;</span>'),'Bottom left: notes from the builder.']].concat(tb);
   h+=hsec('Buttons',hrows(tb));
   h+=hsec('What the colours mean','<div class="hp">'+[['#14a844','Green','You can shoot it standing here.'],['#9be0b8','Light green','Only by leaning out.'],['#8a8d93','Grey','No shot from here.']].map(function(c){return '<div class="hpc"><div class="hpp"><span class="hpm">'+hsv(44,26,HM.tcol(c[0]))+'</span></div><b>'+c[1]+'</b><span>'+c[2]+'</span></div>';}).join('')+'</div>'+
    '<p class="hn">Each target gets three stripes from the shooter: lean left, standing and lean right, in the same colours. The line at the top counts what you can see.</p>');
-  h+=hsec('The parts',hparts([['Shooter','',HM.shooter,'You. The blue ball turns you.']].concat(HPARTS)));}
+  h+=hsec('The parts',hparts([['Shooter','',HM.shooter,'You. The blue ball turns you. You start on the start point.']].concat(HPARTS)));}
  else if(pg=='stages'){
   h+=hsec('Quick start',hgest([['swipe','Swipe sideways to see more columns. The stage name stays put.'],['scroll','Swipe up and down to scroll the list.'],['tap','Tap a heading to sort by it, tap it again to flip the order. Tap a stage to open it.']]));
   h+=hsec('Buttons',hrows([[hb('Hostage/civilian'),'Only stages with hostage plates or no-shoots.'],[hb('Popper activation'),'Only stages where a popper brings up a target.'],[hb('Rating'),'Only stages rated 3 or 4 gel balls and up.'],[hb('Targets'),'How many targets.'],[hb('Notes &#9662;'),'Opens the builder\'s notes.'],[hb('3 &#9662;'),'Opens the community reviews.']]));
@@ -2314,7 +2426,7 @@ function helpHtml(pg){var h='';
   h+=hsec('Share your stage','<p class="hn">Built something good? Send it from the Menu, then share the link or QR code with your mates so they can walk it, rate it and remix it.</p><p class="hn">Your share link shows \'pending\' until we\'ve reviewed the stage for errors or anything inappropriate.</p><p class="hn">No signal? The list keeps the last one it loaded, and says when that was.</p>');}
  else if(pg=='menu'){
   h+=hsec('Quick start',hgest([['tap','Tap a button. Back takes you up a level, Close goes back to your stage.']]));
-  h+=hsec('Buttons',hrows([[hb('Send to Tac Rooms'),'Sends your stage to be checked. Once approved, it shows on the Stages page for everyone.'],[hb('Save to My stages'),'Keeps a copy on this phone.'],[hb('Share with a mate'),'Shares the stage link and QR code, or a stage file if it hasn\'t been sent.'],[hb('New blank stage'),'Starts again from nothing.'],[hb('Load the example'),'Opens the example stage.'],[hb('Open'),'Opens a stage you saved.'],[hb('Open a stage file'),'Opens a file a mate sent you.'],[hb('Leave feedback'),'Tell us anything: the app, a stage, how it plays, the rules.'],[hb('Snap'),'How far things jump when you move them.'],[hb('Wall panel length'),'How long each wall panel is.'],[hb('Left-hand layout'),'Swaps the button columns.']]));
+  h+=hsec('Buttons',hrows([[hb('Send to Tac Rooms'),'Sends your stage to be checked. Once approved, it shows on the Stages page for everyone.'],[hb('Save to My stages'),'Keeps a copy on this phone.'],[hb('Share with a mate'),'Shares the stage link and QR code, or a stage file if it hasn\'t been sent.'],[hb('Mirror left to right'),'Flips the whole stage left to right. Undo flips it back.'],[hb('New blank stage'),'Starts again from nothing.'],[hb('Load the example'),'Opens the example stage.'],[hb('Open'),'Opens a stage you saved.'],[hb('Open a stage file'),'Opens a file a mate sent you.'],[hb('Leave feedback'),'Tell us anything: the app, a stage, how it plays, the rules.'],[hb('Snap'),'How far things jump when you move them.'],[hb('Wall panel length'),'How long each wall panel is.'],[hb('Left-hand layout'),'Swaps the button columns.']]));
   h+=hsec('Share your stage','<p class="hn">Your share link shows \'pending\' until we\'ve reviewed the stage for errors or anything inappropriate.</p>');}
  return h;}
 var HELP={open:false,lastTap:0};
@@ -2339,16 +2451,17 @@ document.addEventListener('keydown',function(e){var tg=e.target.tagName;if(tg=='
  if(k=='+'||k=='='){zoomAt(1.2,CW/2,CH/2);return;}if(k=='-'){zoomAt(1/1.2,CW/2,CH/2);return;}if(k=='0'){fit();draw();viewMoved();return;}
  if(UI.mode=='test'){var mvk={ArrowUp:[0,.1],ArrowDown:[0,-.1],ArrowLeft:[-.1,0],ArrowRight:[.1,0]}[k];
   if(mvk){e.preventDefault();var f=clampFeet([P.fx+mvk[0],P.fy+mvk[1]]);P.fx=f[0];P.fy=f[1];draw();return;}
-   if(k=='q'||k=='Q'){P.face=Math.max(-90,P.face-5);testSync();draw();return;}if(k=='e'||k=='E'){P.face=Math.min(90,P.face+5);testSync();draw();return;}return;}
- if(LOCK)return;var tk={v:'select',w:'wall',t:'target',a:'area',l:'link',x:'delete'}[k.toLowerCase()];if(tk&&!ctrl){UI.tool=tk;UI.link=null;if(tk!='select')UI.sel=null;refresh();return;}
+   if(k=='q'||k=='Q'){P.face=angD(P.face-5);testSync();draw();return;}if(k=='e'||k=='E'){P.face=angD(P.face+5);testSync();draw();return;}return;}
+ if(LOCK)return;var tk={v:'select',w:'wall',t:'target',a:'area',s:'start',l:'link',x:'delete'}[k.toLowerCase()];if(tk&&!ctrl){UI.tool=tk;UI.link=null;if(tk!='select')UI.sel=null;refresh();return;}
  if(k=='Escape'){UI.sel=null;UI.link=null;prev=null;drag=null;refresh();return;}
  if((k=='Delete'||k=='Backspace')&&UI.sel){e.preventDefault();var pre=snapshot();removeItem(UI.sel);UI.sel=null;commit(pre);refresh();return;}
- if((k=='r'||k=='R')&&UI.sel&&(UI.sel.k=='wall'||UI.sel.k=='target')){var pre5=snapshot(),st=e.shiftKey?-15:15;UI.sel.o.rot=((UI.sel.o.rot+(k=='r'?15:-15))%360+360)%360;if(UI.sel.k=='wall'){fixW(UI.sel.o);alignEnds(UI.sel.o);}commit(pre5);refresh();return;}
+  if((k=='r'||k=='R')&&UI.sel&&UI.sel.k=='start'){var pr9=snapshot();UI.sel.o.face=angD(UI.sel.o.face+(k=='r'?-15:15));commit(pr9);refresh();return;}
+  if((k=='r'||k=='R')&&UI.sel&&(UI.sel.k=='wall'||UI.sel.k=='target')){var pre5=snapshot(),st=e.shiftKey?-15:15;UI.sel.o.rot=((UI.sel.o.rot+(k=='r'?15:-15))%360+360)%360;if(UI.sel.k=='wall'){fixW(UI.sel.o);alignEnds(UI.sel.o);}commit(pre5);refresh();return;}
  var ak={ArrowUp:[0,1],ArrowDown:[0,-1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[k];
  if(ak&&UI.sel){e.preventDefault();var pre2=snapshot(),o=UI.sel.o,d=UI.snap,dx=ak[0]*d,dy=ak[1]*d;
-  if(UI.sel.k=='area'){o.pts=o.pts.map(function(q){return [Math.min(LW,Math.max(0,q[0]+dx)),Math.min(LL,Math.max(0,q[1]+dy))]});}else{o.x=Math.min(LW,Math.max(0,o.x+dx));o.y=Math.min(LL,Math.max(0,o.y+dy));if(UI.sel.k=='wall')fixW(o);}
+  if(UI.sel.k=='area'){o.pts=o.pts.map(function(q){return [Math.min(LW,Math.max(0,q[0]+dx)),Math.min(LL,Math.max(0,q[1]+dy))]});}else{o.x=Math.min(LW,Math.max(0,o.x+dx));o.y=Math.min(LL,Math.max(0,o.y+dy));if(UI.sel.k=='wall')fixW(o);if(UI.sel.k=='start'){var kf=clampFeet([o.x,o.y]);o.x=kf[0];o.y=kf[1];}}
   commit(pre2);draw();}});
-window.__stage={P:P,get S(){return S},UI:UI,genBlender:genBlender,load:load,refresh:refresh,possible:possible};
+window.__stage={P:P,get S(){return S},UI:UI,V:V,genBlender:genBlender,load:load,refresh:refresh,possible:possible,startOf:startOf,faceRot:faceRot};
 if(window.ResizeObserver){new ResizeObserver(function(){resize(false);}).observe(document.getElementById('wrap'));}
 window.addEventListener('resize',function(){resize(false);});
 resize(true);refresh();trStart();
