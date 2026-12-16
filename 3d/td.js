@@ -125,7 +125,7 @@ class Game{
   document.body.appendChild(root);this.cv=root.querySelector('canvas');this.xh=root.querySelector('.xh');this.hudEl=root.querySelector('.hud');this.prompt=root.querySelector('.prompt');this.panelEl=root.querySelector('.panel');this.stickEl=root.querySelector('.stick');
   this.drawReticle();this.resetScore();this.run={st:0,id:0};this.runB=root.querySelector('.rb');this.bigEl=root.querySelector('.bigr');this.clockEl=root.querySelector('.clock');this.msgEl=root.querySelector('.msg');this.resEl=root.querySelector('.res');
   this.bigEl.addEventListener('pointerdown',e=>{e.stopPropagation();ac();});this.bigEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;this.bigEl.style.display='none';if(b.classList.contains('go'))this.startRun();});
-  this.resEl.addEventListener('pointerdown',e=>e.stopPropagation());this.resEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k=='again'){this.resEl.style.display='none';this.showBig();}else{this.resEl.style.display='none';}});
+  this.resEl.addEventListener('pointerdown',e=>e.stopPropagation());this.resEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k=='again'){this.resEl.style.display='none';this.showBig();}else{this.resEl.style.display='none';this.restart();}});
   root.querySelector('.btns').addEventListener('pointerdown',e=>{e.stopPropagation();ac();});
   root.querySelector('.btns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;if(k=='close')this.close();else if(k=='run')this.runBtn();else this.togglePanel();});
   this.panelEl.addEventListener('pointerdown',e=>e.stopPropagation());
@@ -197,7 +197,7 @@ class Game{
  doorSet(q){const r=(q.rot||0)*Math.PI/180,ux=Math.cos(r),uy=Math.sin(r),def=Math.abs(ux)>1e-6?(ux>0?1:-1):(uy>0?-1:1);return {st:q.ds=='closed'?'closed':'ajar',h:q.dh?1:0,w:(q.dw==1||q.dw==-1)?q.dw:def};}
  setDoor(d){if(d.leaf)d.leaf.rotation.y=d.tsign*d.ang;}
  leafTip(d,a){const c=Math.cos(a),s=Math.sin(a);return [d.hinge[0]+d.L*(c*d.dir[0]+s*d.swing[0]),d.hinge[1]+d.L*(c*d.dir[1]+s*d.swing[1])];}
- startPos(){const o=this.opt,f=o.feet;let p=f&&this.inZones(f)?f.slice():null;
+ startPos(){const o=this.opt,f=o.feet;let p=f?this.clampZ(f.slice()):null;
   if(!p){const z=this.zones[0];p=z.reduce((s,q)=>[s[0]+q[0]/z.length,s[1]+q[1]/z.length],[0,0]);p=this.clampZ(p);}
   this.B=p;this.lean=[0,0];this.yaw=-(o.face||0)*Math.PI/180;this.pitch=-0.08;}
  restart(){this.cancelRun();this.run.st=0;this.setRunB();this.clockEl.style.display='none';this.say('');this.resEl.style.display='none';this.bigEl.style.display='none';this.startPos();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});
