@@ -311,7 +311,7 @@ button:disabled{opacity:.4}
 (function(){
 "use strict";
 // ================= constants =================
-var PVER='2026-12-19b';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
+var PVER='2026-12-19f';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
 var LW=10, LL=27;                 // one iPlay lane: 10 m across, 27 m long. Start at the bottom (east end), shooting up (west).
 var LEAN=0.4, SAMPLES=9;
 var TYPES={
@@ -2430,7 +2430,7 @@ var HPARTS=[['Classic target','classic',HM.classic,'Paper target, 2 hits. 10 poi
  ['Plate','plate',HM.plate,'Steel plate, 1 hit.'],['Stop plate','stop',HM.stop,'Optional, one per stage. Hitting it ends the run and sets your time. No points. Without one, your time is your last shot.'],['Solid wall','solid',function(){return HM.wall('solid');},'A wall panel. You can\'t see or shoot through it.'],
  ['Window','window',function(){return HM.wall('window');},'A panel with a window to shoot through.'],['Slot','slot',function(){return HM.wall('slot');},'A panel with a narrow port to shoot through.'],
  ['Door','door',function(){return HM.wall('door');},'A doorway. Pick it to set it Ajar or Closed and to flip the hinge side and the swing side.'],['Shooting area','',HM.area,'Where the shooter can stand. They can lean 0.4 m past its edge. Areas that don\'t touch get a 1 m passage: tap Make it for me.'],
- ['Popper link','',HM.link,'The orange arrow: hitting the popper switches on the target it points at. In the 3D mode that target has lights on its legs: red is off and hits don\'t count, orange is waking up, green is live.'],
+ ['Popper link','',HM.link,'The orange arrow: hitting the popper switches on the target it points at. In the 3D mode that target has lights on its legs: red is off and hits don\'t count, green is live.'],
  ['Start point','',HM.start,'Where the shooter starts, facing the arrow. Test, Reset to start and the 3D mode all start here. Pick it to set toes on the mark, heels on the mark or start anywhere.']];
 function helpHtml(pg){var h='';
  h+=helpPages(pg);
