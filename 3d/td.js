@@ -1,4 +1,4 @@
-// Tac Rooms 3D mode (demo, 12 Dec 2026). Opened from the planner's Test page by tapping the logo three times.
+// Tac Rooms 3D mode (demo, 12 Dec 2026; heights, stop plate, lights and start marks 19 Dec). Opened from the planner's Test page by tapping the logo three times.
 // Walk the stage inside the red shooting areas and passages, lean by pushing into the edge, aim, and shoot gel balls.
 // Plan x runs across the lane (0-10 m), plan y down the lane (0-27 m). In 3D: X = x, Y up, Z = -y (downrange is -Z).
 import * as THREE from 'three';
@@ -9,6 +9,11 @@ const HOP=1, SPIN_T=0.6, ZERO=10, LEAN=0.4, RUN=3.5, REACH=1.3, BODY_R=0.22;
 const AJAR=15*Math.PI/180, TAP_OPEN=45*Math.PI/180, FULL=90*Math.PI/180;
 const STYLES=['Duplex','German','Red dot','Circle dot','Horseshoe','Petals','Broken ring','Ring'];
 const COLS=[['Green','#1fe048'],['Red','#ff2626'],['Black','#111111']];
+// heights (m, to the middle of the target): silhouettes 1.2; poppers on the floor at the standard height for their size, or lifted by q.h
+const MASS=1.2,FLOOR={popper:0.475,supermini:0.285};
+function faceH(q){return q.type=='classic'||q.type=='mini'||q.type=='ns'?MASS:(q.h>0?q.h:(FLOOR[q.type]||MASS));}
+// lights on popper-activated targets only: red = off, hits don't count; orange = waking up for half a second; green = live
+const WAKE=500,LAMP={red:'#ff2626',orange:'#ff9416',green:'#27ff5a'};
 const PTS={classic:5,mini:5};   // A zone; C 3, D 1, steel 5, no-shoot or hostage -10
 let SET={style:2,col:1,real:true,rel:false,hold:20,left:false,sound:true,voice:true,ping:true,eye:1.5,rmin:1,rmax:4,quiet:10};
 try{Object.assign(SET,JSON.parse(localStorage.getItem('tr.3d')||'{}'));}catch(e){}
@@ -160,6 +165,11 @@ class Game{
   (st.walls||[]).forEach(q=>{const r=(q.rot||0)*Math.PI/180,u=[Math.cos(r),Math.sin(r)];
    if(q.type=='door'){this.addDoor(A.door,q,r,u,P);return;}
    const o=(A[q.type]||A.wall).clone();o.position.copy(v3(q.x,q.y));o.rotation.y=r;o.scale.x=P;S.add(o);o.traverse(m=>{if(m.isMesh)this.addHit(m,{k:'wall'});});});
+  // the mark on the floor for a toes or heels start
+  const mk=this.opt.mark;if(mk&&(mk.k=='t'||mk.k=='h')){const m=new THREE.Mesh(new THREE.PlaneGeometry(0.6,0.05),new THREE.MeshBasicMaterial({color:'#ffffff'}));
+   const g=new THREE.Group();m.rotation.set(-Math.PI/2,0,0);g.add(m);g.rotation.y=-(mk.face||0)*Math.PI/180;g.position.copy(v3(mk.x,mk.y));g.position.y=0.006;S.add(g);}
+  // which popper switches on which target
+  this.by={};(st.targets||[]).forEach(q=>(q.act||[]).forEach(id=>{if((st.targets||[]).some(z=>z.id==id))this.by[id]=q.id;}));
   // targets: models stand on 2 m posts with the face 2 m up; the post goes down through the floor to set the height
   (st.targets||[]).forEach(q=>this.addTarget(A,q));
   this.startPos();
@@ -168,22 +178,42 @@ class Game{
   this.ballGeo=new THREE.SphereGeometry(1,10,8);this.ballMat=new THREE.MeshBasicMaterial({color:'#ffcf4a'});}
  addHit(m,info){m.userData.hit=info;this.hit.push(m);}
  addTarget(A,q){const S=this.scene,ty=q.type;
-  const pick={classic:['classic',1],mini:['mini',1],ns:['hostage_stand',1],popper:['mini_popper',1],supermini:['super_mini_popper',1],plate:['popper',250/300]}[ty]||['classic',1];
+  const pick={classic:['classic',1],mini:['mini',1],ns:['hostage_stand',1],popper:['mini_popper',1],supermini:['super_mini_popper',1],plate:['popper',250/300],stop:['mini_popper',1]}[ty]||['classic',1];
   const o=A[pick[0]].clone(true),sc=pick[1];o.scale.multiplyScalar(sc);
   const holder=new THREE.Group();holder.add(o);holder.position.copy(v3(q.x,q.y));holder.rotation.y=Math.PI+(q.rot||0)*Math.PI/180;S.add(holder);
   const inst={q:q,o:o,zones:{},flash:0};this.inst.push(inst);
-  // face height: paper and no-shoot bottom edge 250 mm off the floor (as the Blender export), steel face centre 0.5 m
+  // face height: the middle of the target at faceH (the Blender export uses the same heights)
   holder.updateMatrixWorld(true);const fb=new THREE.Box3();o.traverse(m=>{if(m.isMesh){const r=roleOf(m);if(r!='post'&&r!='label')fb.expandByObject(m);}});
-  const steel=ty=='popper'||ty=='supermini'||ty=='plate';o.position.y=steel?0.5-(fb.min.y+fb.max.y)/2:0.25-fb.min.y;
+  const H=faceH(q),half=(fb.max.y-fb.min.y)/2;o.position.y=H-(fb.min.y+fb.max.y)/2;
   o.traverse(m=>{if(!m.isMesh)return;const r=roleOf(m);m.material=m.material.clone();
    if(r=='label'){m.raycast=()=>{};return;}
    if(r=='zoneA'||r=='zoneC'||r=='zoneD'){const z=r.slice(4);(inst.zones[z]=inst.zones[z]||[]).push(m);this.addHit(m,{k:'zone',inst:inst,z:z});}
    else if(r=='disc'){(inst.zones.S=inst.zones.S||[]).push(m);this.addHit(m,{k:'steel',inst:inst,z:'S'});}
    else if(r=='hostage'){(inst.zones.H=inst.zones.H||[]).push(m);this.addHit(m,{k:'ns',inst:inst,z:'H'});}
    else this.addHit(m,{k:'solid'});});
-  if(q.host&&(ty=='classic')){const h=A.hostage.clone(true),p=q.hp||'b',off={b:[0,-.192],l:[.115,-.146],r:[-.115,-.146]}[p]||[0,-.192];
-   h.position.set(off[0],o.position.y+off[1],-0.020);holder.add(h);const hi={q:q,o:h,zones:{},flash:0};this.inst.push(hi);
+  if(ty=='stop')this.stopFace(inst,holder,H);
+  if(this.by[q.id])this.addLamps(inst,holder,ty,H-half);
+  if(q.host&&(ty=='classic'||ty=='mini')){const h=A.hostage.clone(true),p=q.hp||'b',k=ty=='mini'?2/3:1,off={b:[0,-.192],l:[.115,-.146],r:[-.115,-.146]}[p]||[0,-.192];
+   h.scale.multiplyScalar(k);h.updateMatrixWorld(true);const hb=new THREE.Box3().setFromObject(h);
+   h.position.set(off[0]*k,H+off[1]*k-(hb.min.y+hb.max.y)/2,-0.020);holder.add(h);const hi={q:q,o:h,zones:{},flash:0,of:inst};this.inst.push(hi);
    h.traverse(m=>{if(m.isMesh){m.material=m.material.clone();(hi.zones.H=hi.zones.H||[]).push(m);this.addHit(m,{k:'ns',inst:hi,z:'H'});}});}}
+ // the stop plate: a red disc with STOP on it
+ stopFace(inst,holder,H){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle='#e0183c';g.beginPath();g.arc(128,128,128,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=12;g.beginPath();g.arc(128,128,112,0,7);g.stroke();
+  g.fillStyle='#fff';g.font='900 78px Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('STOP',128,134);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+  const m=new THREE.Mesh(new THREE.CircleGeometry(0.1,40),new THREE.MeshStandardMaterial({map:t,roughness:.7}));m.rotation.y=Math.PI;m.position.set(0,H,-0.006);m.raycast=()=>{};holder.add(m);(inst.zones.S=inst.zones.S||[]).push(m);}
+ // one lamp on each upright, just under the target
+ addLamps(inst,holder,ty,y0){const xs={classic:[-.161,.160],ns:[-.161,.160],mini:[-.115,.114]}[ty]||[0],L=inst.lamp={st:'red',m:[],g:[]};
+  if(!this.glow){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,2,32,32,32);gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.3,'rgba(255,255,255,.4)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);this.glow=new THREE.CanvasTexture(c);}
+  xs.forEach(x=>{const b=new THREE.Mesh(new THREE.BoxGeometry(.058,.08,.05),new THREE.MeshBasicMaterial({toneMapped:false}));b.position.set(x,y0-.06,.02);b.raycast=()=>{};holder.add(b);L.m.push(b);
+   const s=new THREE.Sprite(new THREE.SpriteMaterial({map:this.glow,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.55}));s.scale.set(.2,.2,1);s.position.set(x,y0-.06,-.03);s.raycast=()=>{};holder.add(s);L.g.push(s);});
+  this.setLamp(inst,'red');}
+ setLamp(i,st){const L=i.lamp;L.st=st;L.m.forEach(m=>m.material.color.set(LAMP[st]));L.g.forEach(m=>m.material.color.set(LAMP[st]));}
+ resetLamps(){(this.inst||[]).forEach(i=>{if(i.lamp){i.lamp.t=0;i.lamp.no=0;this.setLamp(i,'red');}});}
+ // a popper is hit: whatever it's linked to goes orange, then green
+ wake(q){(q.act||[]).forEach(id=>this.inst.forEach(i=>{if(i.q.id==id&&i.lamp&&i.lamp.st=='red'){i.lamp.t=performance.now();this.setLamp(i,'orange');}}));}
+ updateLamps(now){(this.inst||[]).forEach(i=>{const L=i.lamp;if(!L)return;if(L.st=='orange'&&now-L.t>=WAKE)this.setLamp(i,'green');
+  // a hit while it's off: the lamps blink
+  const no=L.no&&now-L.no<360;L.m.forEach(m=>{m.visible=!(no&&Math.floor((now-L.no)/60)%2==0);});L.g.forEach(m=>{m.visible=L.m[0].visible;m.scale.setScalar(L.st=='green'?.24:.2);});});}
  addDoor(D,q,r,u,P){const o=D.clone(true),d=this.doorSet(q),S=this.scene;o.position.copy(v3(q.x,q.y));o.rotation.y=r;o.scale.x=P*(d.h?1:-1);S.add(o);
   let leaf=null;o.traverse(m=>{if(roleOf(m)=='leaf'&&!leaf&&m.userData.role=='leaf')leaf=m;});
   const piv=leaf?leaf.position.x:0.337,nL=[-u[1],u[0]],sg=d.h?1:-1,hinge=[q.x+u[0]*piv*P*sg,q.y+u[1]*piv*P*sg],closed=[-u[0]*sg,-u[1]*sg],swing=d.w==1?nL:[-nL[0],-nL[1]];
@@ -197,6 +227,8 @@ class Game{
  doorSet(q){const r=(q.rot||0)*Math.PI/180,ux=Math.cos(r),uy=Math.sin(r),def=Math.abs(ux)>1e-6?(ux>0?1:-1):(uy>0?-1:1);return {st:q.ds=='closed'?'closed':'ajar',h:q.dh?1:0,w:(q.dw==1||q.dw==-1)?q.dw:def};}
  setDoor(d){if(d.leaf)d.leaf.rotation.y=d.tsign*d.ang;}
  leafTip(d,a){const c=Math.cos(a),s=Math.sin(a);return [d.hinge[0]+d.L*(c*d.dir[0]+s*d.swing[0]),d.hinge[1]+d.L*(c*d.dir[1]+s*d.swing[1])];}
+ // start anywhere: READY and Again keep the spot you're standing on
+ toStart(){if(this.opt.mark&&this.opt.mark.k=='a'&&this.B)return;this.startPos();}
  startPos(){const o=this.opt,f=o.feet;let p=f?this.clampZ(f.slice()):null;
   if(!p){const z=this.zones[0];p=z.reduce((s,q)=>[s[0]+q[0]/z.length,s[1]+q[1]/z.length],[0,0]);p=this.clampZ(p);}
   this.B=p;this.lean=[0,0];this.yaw=-(o.face||0)*Math.PI/180;this.pitch=-0.08;}
@@ -256,7 +288,7 @@ class Game{
   this.updatePrompt();
   // release to fire: how long the crosshair has sat on a target
   if(SET.rel){const h=this.aimHit();if(h){if(!this.onT)this.onT=now;}else this.onT=0;}
-  this.updateBalls(dt);this.updateFlash(now);
+  this.updateBalls(dt);this.updateFlash(now);this.updateLamps(now);
   if(this.run.st==3){const t=(now-this.run.t0)/1000;this.clockEl.textContent=t.toFixed(2);if(now-(this.run.lastShot||this.run.t0)>SET.quiet*1000)this.endRun('Auto stop: no shots for '+SET.quiet+' s');}}
  // walls and door frames stop a lean; the eye stays 0.1 m short of them
  leanStop(a,b){if(dist(a,b)<1e-4)return b;const segs=this.blockSegs();let t=1;segs.forEach(s=>{const h=this.segT(a,b,s[0],s[1]);if(h!==null)t=Math.min(t,h);});
@@ -302,9 +334,13 @@ class Game{
    if((b.st=='rest'&&(b.rest=(b.rest||0)+dt)>1.2)||b.t>6||b.p.y<-1){this.scene.remove(b.m);this.balls.splice(i,1);}}}
  onHit(b,h){const info=h.object.userData.hit;b.p.copy(h.point).addScaledVector(h.face?h.face.normal.clone().transformDirection(h.object.matrixWorld):new THREE.Vector3(),0.004);
   b.st='drop';b.v.multiplyScalar(-0.06);
-  if(info.k=='zone'||info.k=='steel'||info.k=='ns'){const z=info.z,s=this.score;if(z=='A')s.A++;else if(z=='C')s.C++;else if(z=='D')s.D++;else if(z=='S')s.S++;else s.H++;
+  if(info.k=='zone'||info.k=='steel'||info.k=='ns'){const z=info.z,s=this.score,I=info.inst,L=(I.of||I).lamp,live=b.run&&b.run==this.run.id&&this.run.st==3;
+   if(L&&L.st!='green'){L.no=performance.now();return;}   // not switched on yet: the hit doesn't count
+   if(I.q.type=='stop'){this.flash(I,z);if(SET.ping)play('ping');if(live){this.run.stopT=(performance.now()-this.run.t0)/1000;this.endRun('Stop plate');}return;}
+   if(z=='S')this.wake(I.q);
+   if(z=='A')s.A++;else if(z=='C')s.C++;else if(z=='D')s.D++;else if(z=='S')s.S++;else s.H++;
    this.flash(info.inst,z);this.drawHud();if(SET.ping)play('ping');
-   if(b.run&&b.run==this.run.id&&this.run.st==3)this.run.hits.push({id:info.inst.q.id,z:z,t:(performance.now()-this.run.t0)/1000});}}
+   if(live)this.run.hits.push({id:info.inst.q.id,z:z,t:(performance.now()-this.run.t0)/1000});}}
  flash(inst,z){inst.flash={z:z,t:performance.now()};}
  updateFlash(now){this.inst.forEach(i=>{if(!i.flash)return;const k=1-(now-i.flash.t)/450,ms=i.zones[i.flash.z]||[],red=i.flash.z=='H';
    ms.forEach(m=>{if(!m.material.emissive)return;if(k<=0){m.material.emissive.setRGB(0,0,0);}else m.material.emissive.setRGB(k*(red?1:0.9),k*(red?0.05:0.95),k*(red?0.05:0.55));});if(k<=0)i.flash=0;});}
@@ -313,11 +349,11 @@ class Game{
  runBtn(){const s=this.run.st;if(s==0||s==4)this.showBig();else if(s==3)this.endRun();else this.cancelRun();}
  // back to the start, everything reset, and the big READY waiting
  showBig(){this.cancelRun();this.run.st=0;this.setRunB();this.resEl.style.display='none';this.clockEl.style.display='none';this.msgEl.firstChild.textContent='';
-  this.startPos();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});this.balls.forEach(b=>this.scene.remove(b.m));this.balls=[];
+  this.toStart();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});this.balls.forEach(b=>this.scene.remove(b.m));this.balls=[];
   if(this.panelEl)this.panelEl.style.display='none';this.bigEl.style.display='flex';}
  // the words pop up big, then settle smaller
  say(t,kind){const sp=this.msgEl.firstChild;sp.classList.remove('pop');sp.textContent=t;if(t){void sp.offsetWidth;sp.classList.add('pop');speak(t,kind);}}
- startRun(){this.cancelRun();this.resEl.style.display='none';this.startPos();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});
+ startRun(){this.cancelRun();this.resEl.style.display='none';this.toStart();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});
   this.balls.forEach(b=>this.scene.remove(b.m));this.balls=[];const R=this.run={st:1,id:(this.run.id||0)+1,shots:[],hits:[],timers:[]};
   this.setRunB();this.clockEl.style.display='block';this.clockEl.textContent='0.00';this.say('Shooter ready','ready');
   R.timers.push(setTimeout(()=>{if(this.run!==R)return;R.st=2;this.setRunB();this.say('Standby','standby');
@@ -327,25 +363,27 @@ class Game{
  endRun(why){const R=this.run;if(R.st!=3)return;R.st=4;this.setRunB();const r=this.runScore();this.clockEl.textContent=r.time.toFixed(2);this.showResults(r,why);}
  setRunB(){const s=this.run.st,b=this.runB;if(!b)return;b.className='rb'+(s==3?' stop':(s==1||s==2)?' wait':'');b.textContent=s>=1&&s<=3?'STOP':'READY';}
  // scored like the hub: best 2 hits on paper (A 5, C 3, D 1), steel 5, -10 per missing hit, -10 per no-shoot or hostage hit (max 2 each);
- // the time is the last shot, hit or miss
- runScore(){const R=this.run,rows=[];let pts=0,miss=0,ns=0;const last=R.shots.length?R.shots[R.shots.length-1]:0;
-  (this.st.targets||[]).forEach(q=>{const hs=R.hits.filter(h=>h.id==q.id),zs=hs.filter(h=>h.z!='H').map(h=>h.z),H=Math.min(2,hs.filter(h=>h.z=='H').length);let p=0,m=0,txt;
+ // the time is the stop plate if there is one and it's hit, otherwise the last shot, hit or miss
+ runScore(){const R=this.run,rows=[];let pts=0,miss=0,ns=0;const last=R.stopT||(R.shots.length?R.shots[R.shots.length-1]:0);
+  (this.st.targets||[]).forEach(q=>{if(q.type=='stop'){rows.push([q.id,R.stopT?'stop plate hit':'stop plate not hit, so timed to the last shot','']);return;}
+   const hs=R.hits.filter(h=>h.id==q.id),zs=hs.filter(h=>h.z!='H').map(h=>h.z),H=Math.min(2,hs.filter(h=>h.z=='H').length);let p=0,m=0,txt;
    if(q.type=='classic'||q.type=='mini'){const v=zs.map(z=>({A:5,C:3,D:1}[z]||0)).sort((a,b)=>b-a).slice(0,2);p=v.reduce((a,b)=>a+b,0);m=Math.max(0,2-v.length);txt=zs.length?zs.join(', '):'no hits';if(H){txt+=', hostage '+H;}}
    else if(q.type=='ns'){p=0;txt=H?H+' hit'+(H>1?'s':''):'not hit';}
    else{p=zs.length?5:0;m=zs.length?0:1;txt=zs.length?'hit':'no hit';}
+   const li=this.inst.find(i=>i.q==q&&i.lamp);if(li&&li.lamp.st=='red')txt='never switched on ('+this.by[q.id]+' not hit)';
    pts+=p;miss+=m;ns+=H;rows.push([q.id,txt,p-10*H]);});
-  const raw=pts-10*miss-10*ns,total=Math.max(0,raw);return {rows:rows,miss:miss,ns:ns,total:total,raw:raw,time:last,hf:last>0?total/last:0,shots:R.shots.length};}
+  const raw=pts-10*miss-10*ns,total=Math.max(0,raw);return {rows:rows,miss:miss,ns:ns,total:total,raw:raw,time:last,stop:!!R.stopT,hf:last>0?total/last:0,shots:R.shots.length};}
  showResults(r,why){const e=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let h='<div class="hf">'+r.hf.toFixed(4)+'</div><div class="hfl">hit factor'+(why?' &middot; '+e(why):'')+'</div><table>';
   r.rows.forEach(x=>{h+='<tr><td>'+e(x[0])+' <small>'+e(x[1])+'</small></td><td>'+x[2]+'</td></tr>';});
   h+='<tr><td style="color:#ff8a8a">Missing hits <small>'+r.miss+' &times; -10</small></td><td>'+(r.miss?-10*r.miss:0)+'</td></tr>';
   if(r.ns)h+='<tr><td style="color:#ff8a8a">No-shoot hits <small>'+r.ns+' &times; -10</small></td><td>'+(-10*r.ns)+'</td></tr>';
-  h+='<tr class="tot"><td>Points</td><td>'+r.total+'</td></tr><tr><td>Time <small>last shot, '+r.shots+' shot'+(r.shots==1?'':'s')+'</small></td><td>'+r.time.toFixed(2)+' s</td></tr></table>';
+  h+='<tr class="tot"><td>Points</td><td>'+r.total+'</td></tr><tr><td>Time <small>'+(r.stop?'stop plate':'last shot')+', '+r.shots+' shot'+(r.shots==1?'':'s')+'</small></td><td>'+r.time.toFixed(2)+' s</td></tr></table>';
   if(r.raw<0)h+='<div style="font-size:12px;color:#a99bd0;margin-top:4px">Points can’t go below 0.</div>';
   h+='<div class="row"><button data-k="again" class="on">Again</button><button data-k="walk">Walk the stage</button></div>';this.resEl.innerHTML=h;this.resEl.style.display='block';}
 
  // ---------- screen bits ----------
- resetScore(){this.score={shots:0,A:0,C:0,D:0,S:0,H:0};this.drawHud();}
+ resetScore(){this.score={shots:0,A:0,C:0,D:0,S:0,H:0};this.resetLamps();this.drawHud();}
  drawHud(){const s=this.score,pts=s.A*5+s.C*3+s.D+s.S*5-s.H*10;
   this.hudEl.innerHTML=`<b>${pts}</b> points &middot; ${s.shots} shot${s.shots==1?'':'s'}<br>A ${s.A} &middot; C ${s.C} &middot; D ${s.D} &middot; steel ${s.S}${s.H?' &middot; <span style="color:#ff6b6b">no-shoot '+s.H+'</span>':''}`;}
  drawReticle(){this.xh.innerHTML=reticleSvg(SET.style,COLS[SET.col][1]);}
