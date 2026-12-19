@@ -311,7 +311,7 @@ button:disabled{opacity:.4}
 (function(){
 "use strict";
 // ================= constants =================
-var PVER='2026-12-19';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
+var PVER='2026-12-19b';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
 var LW=10, LL=27;                 // one iPlay lane: 10 m across, 27 m long. Start at the bottom (east end), shooting up (west).
 var LEAN=0.4, SAMPLES=9;
 var TYPES={
@@ -323,6 +323,8 @@ var TORDER=['classic','mini','supermini','popper','plate','ns','stop'];
 // Height of the middle of the target, in metres. Classic, Mini and no-shoot always sit at 1.2. Poppers stand on the floor at the
 // standard height for their size (TYPES floor) unless q.h lifts them to 1.2, 1.3 or 1.4. Plates and the stop plate sit at 1.2 unless q.h says so.
 var MASS=1.2,RAISED=[1.2,1.3,1.4];
+// start marks: used as the kept stage loads on opening, so they have to be set up before that
+var MARKS={t:'Toes on the mark',h:'Heels on the mark',a:'Start anywhere'};
 function tcol(q){return q.type=='plate'?'#7d8794':q.type=='stop'?'#e0183c':'#d06a3a';}
 function htOpts(ty){return (TYPES[ty].floor?[0]:[]).concat(RAISED);}
 function htKey(q){return q.h>0?q.h:(TYPES[q.type].floor?0:MASS);}
@@ -416,7 +418,6 @@ function startOf(){var s=S.start,f;if(s){f=clampFeet([s.x,s.y]);return {x:f[0],y
 function ensureStart(){if(!S.start){var s=startOf();S.start={x:s.x,y:s.y,face:s.face};}return S.start;}
 // Toes, heels or anywhere (19 Dec): the start point is the mark on the floor. Toes on it and the body is 0.14 m behind it, heels on it
 // and the body is 0.14 m in front. Anywhere: the shooter picks their own spot; Test still begins on the point.
-var MARKS={t:'Toes on the mark',h:'Heels on the mark',a:'Start anywhere'};
 function feetOf(){var s=startOf(),m=S.start&&S.start.mk,d=m=='t'?-.14:m=='h'?.14:0;if(d){var a=s.face*Math.PI/180,f=clampFeet([s.x+Math.sin(a)*d,s.y+Math.cos(a)*d]);s.x=f[0];s.y=f[1];}return s;}
 function goStart(){var s=feetOf();P.fx=s.x;P.fy=s.y;P.face=s.face;}
 function startR(){return Math.max(12,.3*V.z);}
