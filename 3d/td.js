@@ -1,21 +1,25 @@
-// Tac Rooms 3D mode (demo, 12 Dec 2026; heights, stop plate, lights and start marks 19 Dec). Opened from the planner's Test page by tapping the logo three times.
+// Tac Rooms 3D mode (demo, 12 Dec 2026; heights, stop plate, lights, start marks, shot from the dot and zoom ring 19 Dec). Opened from the planner's Test page by tapping the logo three times.
 // Walk the stage inside the red shooting areas and passages, lean by pushing into the edge, aim, and shoot gel balls.
 // Plan x runs across the lane (0-10 m), plan y down the lane (0-27 m). In 3D: X = x, Y up, Z = -y (downrange is -Z).
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
-const FPS=360, V0=FPS*0.3048, BALL_R=0.00375, KD=0.5*1.2*0.47*Math.PI*BALL_R*BALL_R/0.00022, G=9.81;
-const HOP=1, SPIN_T=0.6, ZERO=10, LEAN=0.4, RUN=3.5, REACH=1.3, BODY_R=0.22;
+const FPS=380, V0=FPS*0.3048, BALL_R=0.00375, KD=0.5*1.2*0.47*Math.PI*BALL_R*BALL_R/0.00022, G=9.81;
+const HOP=1, SPIN_T=1.2, HOP_P=0.5, DROP=1.2, LEAN=0.4, RUN=3.5, REACH=1.3, BODY_R=0.22;
 const AJAR=15*Math.PI/180, TAP_OPEN=45*Math.PI/180, FULL=90*Math.PI/180;
 const STYLES=['Duplex','German','Red dot','Circle dot','Horseshoe','Petals','Broken ring','Ring'];
 const COLS=[['Green','#1fe048'],['Red','#ff2626'],['Black','#111111']];
 // heights (m, to the middle of the target): silhouettes 1.2; poppers on the floor at the standard height for their size, or lifted by q.h
 const MASS=1.2,FLOOR={popper:0.475,supermini:0.285};
 function faceH(q){return q.type=='classic'||q.type=='mini'||q.type=='ns'?MASS:(q.h>0?q.h:(FLOOR[q.type]||MASS));}
-// lights on popper-activated targets only: red = off, hits don't count; orange = waking up for half a second; green = live
-const WAKE=500,LAMP={red:'#ff2626',orange:'#ff9416',green:'#27ff5a'};
+// lights on popper-activated targets only: red = off, hits don't count; green = live, as soon as its popper is hit
+const LAMP={red:'#ff2626',green:'#27ff5a'};
+// zoom: two fingers that land in or on the dotted ring round the sight and spread apart zoom in, RING = its radius in px,
+// ZPX = px of spread that multiplies the view by 2.7 (gentle to start, so 100 px is 1.6x and 300 px is the full 4.5x), ZMAX = the most it goes. Pushing the move stick (or WASD) puts the view back to normal.
+const TOUCH=(navigator.maxTouchPoints||0)>0;   // no touch screen: no ring and no hint
+const RING=75,ZPX=200,ZMAX=4.5,FOV=62,TAN0=Math.tan(FOV/2*Math.PI/180);
 const PTS={classic:5,mini:5};   // A zone; C 3, D 1, steel 5, no-shoot or hostage -10
-let SET={style:2,col:1,real:true,rel:false,hold:20,left:false,sound:true,voice:true,ping:true,eye:1.5,rmin:1,rmax:4,quiet:10};
+let SET={style:2,col:1,real:true,rel:false,hold:20,left:false,sound:true,voice:true,ping:true,eye:1.5,rmin:1,rmax:4,quiet:10,zoomed:false};   // zoomed: they've used the zoom, so the hint stops showing on opening
 try{Object.assign(SET,JSON.parse(localStorage.getItem('tr.3d')||'{}'));}catch(e){}
 function saveSet(){try{localStorage.setItem('tr.3d',JSON.stringify(SET));}catch(e){}}
 
@@ -86,6 +90,18 @@ function roleOf(o){while(o){if(o.userData&&o.userData.role)return o.userData.rol
 const CSS=`#td3{position:fixed;inset:0;z-index:80;background:#0b0716;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,Roboto,Arial,sans-serif;color:#efe7ff;overflow:hidden}
 #td3 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #td3 .xh{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;pointer-events:none;filter:drop-shadow(0 0 1px rgba(0,0,0,.6))}
+#td3 .zr{position:absolute;left:50%;top:50%;width:170px;height:170px;margin:-85px 0 0 -85px;pointer-events:none;opacity:.5;transition:opacity .15s;filter:drop-shadow(0 0 1px rgba(0,0,0,.7))}
+#td3 .zr.on{opacity:1}
+#td3 .zh{position:absolute;left:50%;top:50%;width:260px;height:260px;margin:-130px 0 0 -130px;pointer-events:none;opacity:0;transition:opacity .35s}
+#td3 .zh.show{opacity:1}
+#td3 .zh svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#td3 .zh .f{fill:rgba(34,228,255,.35);stroke:#22e4ff;stroke-width:2.5}#td3 .zh .l{stroke:#22e4ff;stroke-width:3;stroke-linecap:round;fill:none;opacity:.75}
+#td3 .zh .fa{animation:trza 2.2s ease-in-out infinite}#td3 .zh .fb{animation:trzb 2.2s ease-in-out infinite}
+@keyframes trza{0%{transform:translate(-13px,11px);opacity:0}15%{transform:translate(-13px,11px);opacity:1}65%,80%{transform:translate(-82px,69px);opacity:1}100%{transform:translate(-82px,69px);opacity:0}}
+@keyframes trzb{0%{transform:translate(13px,-11px);opacity:0}15%{transform:translate(13px,-11px);opacity:1}65%,80%{transform:translate(82px,-69px);opacity:1}100%{transform:translate(82px,-69px);opacity:0}}
+#td3 .zh p{position:absolute;left:50%;top:228px;transform:translateX(-50%);margin:0;width:max-content;max-width:88vw;background:#12051fee;border:1px solid #22e4ff;border-radius:12px;padding:8px 12px;text-align:center;font-size:15px;font-weight:700;line-height:1.35;color:#fff;box-shadow:0 0 12px rgba(34,228,255,.4)}
+#td3 .zh p small{display:block;font-size:12.5px;font-weight:400;color:#cbbfe6}
+@media(prefers-reduced-motion:reduce){#td3 .zh .fa{animation:none;transform:translate(-60px,50px)}#td3 .zh .fb{animation:none;transform:translate(60px,-50px)}}
 #td3 .hud{position:absolute;left:8px;top:8px;background:#12051fcc;border:1px solid #4a3470;border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.45;pointer-events:none;max-width:60%}
 #td3 .hud b{color:#22e4ff}
 #td3 .btns{position:absolute;right:8px;top:8px;display:flex;gap:6px}
@@ -123,11 +139,11 @@ export function open(opt){if(RUNNING)return;RUNNING=new Game(opt);}
 class Game{
  constructor(opt){this.opt=opt;this.onClose=opt.onClose;const st=opt.stage||{};this.st=st;this.panel=st.panel||opt.panel||1;
   const root=this.root=document.createElement('div');root.id='td3';window.__tr3d=this;
-  root.innerHTML=`<style>${CSS}</style><canvas></canvas><svg class="xh" viewBox="-60 -60 120 120"></svg>
+  root.innerHTML=`<style>${CSS}</style><canvas></canvas><svg class="xh" viewBox="-60 -60 120 120"></svg><svg class="zr" viewBox="-85 -85 170 170"><circle r="${RING}" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0 9.82"/></svg><div class="zh" aria-hidden="true"></div>
    <div class="hud"></div><div class="btns"><button data-k="run" class="rb">READY</button><button data-k="set" aria-label="Settings">&#9881;</button><button data-k="close" aria-label="Close 3D">&#10005;</button></div>
    <div class="clock"></div><div class="msg"><span></span></div><div class="res"></div><div class="bigr"><button class="go">READY</button><button data-k="walk">Walk the stage instead</button></div>
    <div class="stick"><i></i></div><div class="prompt">Tap to open</div><div class="panel"></div><div class="load">Loading the stage&hellip;</div>`;
-  document.body.appendChild(root);this.cv=root.querySelector('canvas');this.xh=root.querySelector('.xh');this.hudEl=root.querySelector('.hud');this.prompt=root.querySelector('.prompt');this.panelEl=root.querySelector('.panel');this.stickEl=root.querySelector('.stick');
+  document.body.appendChild(root);this.cv=root.querySelector('canvas');this.xh=root.querySelector('.xh');this.zr=root.querySelector('.zr');this.zh=root.querySelector('.zh');if(!TOUCH)this.zr.style.display='none';this.zoom=this.zoomT=1;this.pinch=null;this.hudEl=root.querySelector('.hud');this.prompt=root.querySelector('.prompt');this.panelEl=root.querySelector('.panel');this.stickEl=root.querySelector('.stick');
   this.drawReticle();this.resetScore();this.run={st:0,id:0};this.runB=root.querySelector('.rb');this.bigEl=root.querySelector('.bigr');this.clockEl=root.querySelector('.clock');this.msgEl=root.querySelector('.msg');this.resEl=root.querySelector('.res');
   this.bigEl.addEventListener('pointerdown',e=>{e.stopPropagation();ac();});this.bigEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;this.bigEl.style.display='none';if(b.classList.contains('go'))this.startRun();});
   this.resEl.addEventListener('pointerdown',e=>e.stopPropagation());this.resEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k=='again'){this.resEl.style.display='none';this.showBig();}else{this.resEl.style.display='none';this.restart();}});
@@ -135,14 +151,14 @@ class Game{
   root.querySelector('.btns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;if(k=='close')this.close();else if(k=='run')this.runBtn();else this.togglePanel();});
   this.panelEl.addEventListener('pointerdown',e=>e.stopPropagation());
   this.prompt.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();if(this.promptDoor)this.tapDoor(this.promptDoor);});
-  pack().then(a=>{this.build(a);root.querySelector('.load').remove();this.tip('Left thumb: move. Right thumb: aim. Tap: fire. Double tap the crosshair to change it.');this.loop();})
+  pack().then(a=>{this.build(a);root.querySelector('.load').remove();this.tip('Left thumb: move. Right thumb: aim. Tap: fire. Double tap the crosshair to change it.');if(TOUCH&&!SET.zoomed)this.zoomHint();this.loop();})
    .catch(e=>{console.error(e);root.querySelector('.load').textContent='The 3D models couldn’t load ('+((e&&e.message)||e)+'). Close and try again.';});}
 
  // ---------- the stage ----------
  build(A){const st=this.st,P=this.panel;
   const R=this.renderer=new THREE.WebGLRenderer({canvas:this.cv,antialias:true});R.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
   const S=this.scene=new THREE.Scene();S.background=new THREE.Color('#1b1626');S.fog=new THREE.Fog('#1b1626',30,70);
-  this.cam=new THREE.PerspectiveCamera(62,1,0.03,120);this.cam.rotation.order='YXZ';
+  this.cam=new THREE.PerspectiveCamera(FOV,1,0.03,120);this.cam.rotation.order='YXZ';
   S.add(new THREE.HemisphereLight('#fff7ee','#40384a',1.6));const sun=new THREE.DirectionalLight('#ffffff',1.6);sun.position.set(4,9,3);S.add(sun);
   // floor: the lane with a 1 m grid, darker floor round it
   const gc=document.createElement('canvas');gc.width=gc.height=128;const g=gc.getContext('2d');g.fillStyle='#d9d3c2';g.fillRect(0,0,128,128);g.strokeStyle='rgba(0,0,0,.13)';g.lineWidth=2;g.strokeRect(0,0,128,128);
@@ -208,10 +224,10 @@ class Game{
    const s=new THREE.Sprite(new THREE.SpriteMaterial({map:this.glow,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.55}));s.scale.set(.2,.2,1);s.position.set(x,y0-.06,-.03);s.raycast=()=>{};holder.add(s);L.g.push(s);});
   this.setLamp(inst,'red');}
  setLamp(i,st){const L=i.lamp;L.st=st;L.m.forEach(m=>m.material.color.set(LAMP[st]));L.g.forEach(m=>m.material.color.set(LAMP[st]));}
- resetLamps(){(this.inst||[]).forEach(i=>{if(i.lamp){i.lamp.t=0;i.lamp.no=0;this.setLamp(i,'red');}});}
- // a popper is hit: whatever it's linked to goes orange, then green
- wake(q){(q.act||[]).forEach(id=>this.inst.forEach(i=>{if(i.q.id==id&&i.lamp&&i.lamp.st=='red'){i.lamp.t=performance.now();this.setLamp(i,'orange');}}));}
- updateLamps(now){(this.inst||[]).forEach(i=>{const L=i.lamp;if(!L)return;if(L.st=='orange'&&now-L.t>=WAKE)this.setLamp(i,'green');
+ resetLamps(){(this.inst||[]).forEach(i=>{if(i.lamp){i.lamp.no=0;this.setLamp(i,'red');}});}
+ // a popper is hit: whatever it's linked to goes green
+ wake(q){(q.act||[]).forEach(id=>this.inst.forEach(i=>{if(i.q.id==id&&i.lamp&&i.lamp.st=='red')this.setLamp(i,'green');}));}
+ updateLamps(now){(this.inst||[]).forEach(i=>{const L=i.lamp;if(!L)return;
   // a hit while it's off: the lamps blink
   const no=L.no&&now-L.no<360;L.m.forEach(m=>{m.visible=!(no&&Math.floor((now-L.no)/60)%2==0);});L.g.forEach(m=>{m.visible=L.m[0].visible;m.scale.setScalar(L.st=='green'?.24:.2);});});}
  addDoor(D,q,r,u,P){const o=D.clone(true),d=this.doorSet(q),S=this.scene;o.position.copy(v3(q.x,q.y));o.rotation.y=r;o.scale.x=P*(d.h?1:-1);S.add(o);
@@ -245,20 +261,38 @@ class Game{
  bindInput(){const cv=this.cv;this.ptr={};this.keys={};this.stick=[0,0];this.lastCentre=0;this.pendFire=0;this.onT=0;
   cv.addEventListener('pointerdown',e=>{e.preventDefault();ac();try{cv.setPointerCapture(e.pointerId);}catch(x){}
    const left=e.clientX<this.W/2,kind=e.pointerType=='mouse'?'aim':((left!==!!SET.left)?'move':'aim');
-   this.ptr[e.pointerId]={kind:kind,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),moved:false};
+   this.ptr[e.pointerId]={kind:kind,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),moved:false,ring:e.pointerType!='mouse'&&this.inRing(e.clientX,e.clientY),yaw:this.yaw,pitch:this.pitch,zt:this.zoomT};
+   if(this.startPinch(e.pointerId))return;if(this.zhAt&&performance.now()-this.zhAt>3000)this.hideHint();
    if(kind=='move'){this.stickEl.style.left=e.clientX+'px';this.stickEl.style.top=e.clientY+'px';}});
   cv.addEventListener('pointermove',e=>{const p=this.ptr[e.pointerId];if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
    if(Math.hypot(p.x-p.x0,p.y-p.y0)>10)p.moved=true;
-   if(p.kind=='aim'&&p.moved){const k=0.0032*(62/this.cam.fov);this.yaw-=dx*k;this.pitch=Math.max(-1.35,Math.min(1.35,this.pitch-dy*k));}
+   if(p.kind=='pinch'){this.movePinch();return;}
+   if(p.kind=='aim'&&p.moved){const k=0.0032/this.zoom;this.yaw-=dx*k;this.pitch=Math.max(-1.35,Math.min(1.35,this.pitch-dy*k));}
    if(p.kind=='move'&&p.moved){let sx=(p.x-p.x0)/55,sy=(p.y-p.y0)/55;const m=Math.hypot(sx,sy);if(m>1){sx/=m;sy/=m;}this.stick=[sx,sy];this.stickEl.style.display='block';
     this.stickEl.firstChild.style.transform=`translate(${sx*38}px,${sy*38}px)`;}});
-  const up=e=>{const p=this.ptr[e.pointerId];if(!p)return;delete this.ptr[e.pointerId];
+  const up=e=>{const p=this.ptr[e.pointerId];if(!p)return;delete this.ptr[e.pointerId];if(p.kind=='pinch'){this.endPinch(p,e,true);return;}
    if(p.kind=='move'){this.stick=[0,0];this.stickEl.style.display='none';}
    if(!p.moved&&performance.now()-p.t0<300)this.tap(e.clientX,e.clientY);
    else if(p.kind=='aim'&&p.moved&&SET.rel&&this.onT&&performance.now()-this.onT>=SET.hold&&this.aimHit())this.fire();};
-  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',e=>{const p=this.ptr[e.pointerId];delete this.ptr[e.pointerId];if(p&&p.kind=='move'){this.stick=[0,0];this.stickEl.style.display='none';}});
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',e=>{const p=this.ptr[e.pointerId];delete this.ptr[e.pointerId];if(p&&p.kind=='pinch'){this.endPinch(p,e,false);return;}if(p&&p.kind=='move'){this.stick=[0,0];this.stickEl.style.display='none';}});
   this.onKey=e=>{const k=e.key.toLowerCase();if(e.type=='keydown'&&(k==' '||k=='enter')){this.fire();e.preventDefault();}if(k=='escape'&&e.type=='keydown')this.close();this.keys[k]=e.type=='keydown';};
   window.addEventListener('keydown',this.onKey);window.addEventListener('keyup',this.onKey);}
+ inRing(x,y){return Math.hypot(x-this.W/2,y-this.H/2)<=RING+22;}
+ // the second finger has landed: if both started in the ring at about the same time it's a zoom, not a move or an aim
+ startPinch(id){if(this.pinch)return false;const b=this.ptr[id];if(!b.ring)return false;
+  const k=Object.keys(this.ptr).find(i=>i!=id&&this.ptr[i].ring&&this.ptr[i].kind!='pinch'&&(!this.ptr[i].moved||b.t0-this.ptr[i].t0<400));if(k===undefined)return false;const a=this.ptr[k];
+  if(a.kind=='move'){this.stick=[0,0];this.stickEl.style.display='none';}else{this.yaw=a.yaw;this.pitch=a.pitch;}   // undo what the first finger did before the second landed
+  this.zoomT=a.zt;a.kind=b.kind='pinch';this.hideHint();this.pinch={a:a,b:b,d0:Math.hypot(a.x-b.x,a.y-b.y),z0:a.zt,far:0};this.zr.classList.add('on');return true;}
+ movePinch(){const q=this.pinch;if(!q||q.off)return;const d=Math.hypot(q.a.x-q.b.x,q.a.y-q.b.y)-q.d0;q.far=Math.max(q.far,Math.abs(d));if(d>40&&!SET.zoomed){SET.zoomed=true;saveSet();}this.zoomT=Math.max(1,Math.min(ZMAX,q.z0*Math.exp(d/ZPX)));}
+ // the first finger up ends the zoom and it stays where it is; two quick taps that never spread still count as taps
+ endPinch(p,e,up){const q=this.pinch;if(q){q.off=true;if(up&&q.far<12&&!p.moved&&performance.now()-p.t0<300)this.tap(e.clientX,e.clientY);}
+  if(!Object.keys(this.ptr).some(i=>this.ptr[i].kind=='pinch')){this.pinch=null;this.zr.classList.remove('on');}}
+ // shows the zoom gesture on the ring: on opening until they've used it once on this phone, and from Show me in the settings.
+ // It goes after about 9 seconds, as soon as they zoom, or when a run starts; other touches can't clear it in the first 3 seconds
+ zoomHint(){const z=this.zh;clearTimeout(this.zhT);z.innerHTML='<svg viewBox="-130 -130 260 260"><path class="l" d="M-30 25L-52 44M-52 44l3-11M-52 44l11-1M30-25L52-44M52-44l-3 11M52-44l-11 1"/><circle class="f fa" r="17"/><circle class="f fb" r="17"/></svg><p>Spread two fingers on the ring to zoom in<small>Moving puts it back to normal</small></p>';
+  this.zhAt=performance.now();z.classList.add('show');this.zr.classList.add('on');this.zhT=setTimeout(()=>this.hideHint(),9000);}
+ hideHint(){if(!this.zhAt)return;this.zhAt=0;clearTimeout(this.zhT);this.zh.classList.remove('show');if(!this.pinch)this.zr.classList.remove('on');this.zhT=setTimeout(()=>{this.zh.innerHTML='';},400);}
+ setZoom(z){this.zoom=z;this.cam.fov=2*Math.atan(TAN0/z)*180/Math.PI;this.cam.updateProjectionMatrix();}
  tap(x,y){const d=this.doorAt(x,y);if(d){this.tapDoor(d);return;}
   if(Math.hypot(x-this.W/2,y-this.H/2)<55){const t=performance.now();
    if(this.pendFire&&t-this.lastCentre<320){clearTimeout(this.pendFire);this.pendFire=0;SET.style=(SET.style+1)%STYLES.length;saveSet();this.drawReticle();this.tip(STYLES[SET.style]);return;}
@@ -274,6 +308,8 @@ class Game{
  // ---------- each frame ----------
  loop(){this.last=performance.now();const step=()=>{if(!this.renderer)return;const t=performance.now(),dt=Math.min(0.05,(t-this.last)/1000);this.last=t;this.update(dt,t);this.renderer.render(this.scene,this.cam);this.raf=requestAnimationFrame(step);};this.raf=requestAnimationFrame(step);}
  update(dt,now){// move (stick or WASD), relative to where you're facing
+  if((this.stick[0]||this.stick[1]||this.keys.w||this.keys.a||this.keys.s||this.keys.d||this.keys.arrowup||this.keys.arrowdown)&&!this.pinch)this.zoomT=1;   // moving puts the zoom back
+  if(this.zoom!=this.zoomT){const z=this.zoom+(this.zoomT-this.zoom)*Math.min(1,dt*16);this.setZoom(Math.abs(z-this.zoomT)<0.003?this.zoomT:z);}
   let sx=this.stick[0],sy=this.stick[1];const K=this.keys,held=this.run.st==1||this.run.st==2;if(held){sx=sy=0;}if(!held){if(K.w||K.arrowup)sy=-1;if(K.s||K.arrowdown)sy=1;if(K.a)sx=-1;if(K.d)sx=1;}if(K.arrowleft)this.yaw+=dt*1.8;if(K.arrowright)this.yaw-=dt*1.8;
   const mag=Math.min(1,Math.hypot(sx,sy)),fw=[-Math.sin(this.yaw),Math.cos(this.yaw)],rt=[Math.cos(this.yaw),Math.sin(this.yaw)];
   const mv=[(rt[0]*sx-fw[0]*sy)*RUN*dt,(rt[1]*sx-fw[1]*sy)*RUN*dt];let want=[this.B[0]+mv[0],this.B[1]+mv[1]],leanT=[0,0];
@@ -311,17 +347,14 @@ class Game{
  aimHit(){const rc=this.rc||(this.rc=new THREE.Raycaster());rc.set(this.cam.getWorldPosition(new THREE.Vector3()),this.cam.getWorldDirection(new THREE.Vector3()));rc.far=40;
   const h=rc.intersectObjects(this.hit,false)[0];return h&&(h.object.userData.hit.k!='wall'&&h.object.userData.hit.k!='solid')?h:null;}
 
- // ---------- shots: 360 fps, drag, gravity and fading hop-up lift; or dead straight ----------
+ // ---------- shots: 380 fps. The ball leaves on the dot's line and drops away from it (drag, gravity, fading hop-up lift); or dead straight ----------
+ // drop below the dot on a level shot: about 1 cm at 10 m, 4 cm at 15 m, 12 cm at 20 m. DROP scales all of it: 1.2 = 20% more than 1
  fire(){if(!this.renderer)return;if(this.run.st==1||this.run.st==2){this.tip('Wait for the beep');return;}
-  const timed=this.run.st==3;if(timed){const t=performance.now();this.run.shots.push((t-this.run.t0)/1000);this.run.lastShot=t;}play('shot');const cam=this.cam,E=cam.getWorldPosition(new THREE.Vector3()),D=cam.getWorldDirection(new THREE.Vector3()),up=new THREE.Vector3(0,1,0).applyQuaternion(cam.quaternion);
-  const S0=E.clone().addScaledVector(D,0.2).addScaledVector(up,-0.115);let vel;
-  if(SET.real){const T=E.clone().addScaledVector(D,ZERO);let U=T.clone().sub(S0).normalize();
-   for(let it=0;it<3;it++){const p=this.simTo(S0,U.clone().multiplyScalar(V0),E,D);if(!p)break;const err=T.clone().sub(p),dl=S0.distanceTo(T);U.addScaledVector(err,1/dl).normalize();}vel=U.multiplyScalar(V0);}
-  else{const rc=new THREE.Raycaster(E,D,0,60),h=rc.intersectObjects(this.hit,false)[0],P=h?h.point:E.clone().addScaledVector(D,60);vel=P.sub(S0).normalize().multiplyScalar(V0);}
-  const m=new THREE.Mesh(this.ballGeo,this.ballMat);m.position.copy(S0);this.scene.add(m);this.balls.push({m:m,p:S0.clone(),v:vel,t:0,st:'fly',run:timed?this.run.id:0});this.score.shots++;this.drawHud();}
- accel(v,t,out){const s=v.length();out.copy(v).multiplyScalar(-KD*s);out.y-=G;
-  if(SET.real&&s>1){const lift=G*HOP*(s/V0)*Math.exp(-t/SPIN_T),vh=v.clone().divideScalar(s),n=new THREE.Vector3(0,1,0).addScaledVector(vh,-vh.y);const nl=n.length();if(nl>1e-6)out.addScaledVector(n,lift/nl);}return out;}
- simTo(S0,v0,E,D){const p=S0.clone(),v=v0.clone(),a=new THREE.Vector3();let t=0;for(let i=0;i<4000;i++){const dt=1/1000;this.accel(v,t,a);v.addScaledVector(a,dt);p.addScaledVector(v,dt);t+=dt;if(p.clone().sub(E).dot(D)>=ZERO)return p;}return null;}
+  const timed=this.run.st==3;if(timed){const t=performance.now();this.run.shots.push((t-this.run.t0)/1000);this.run.lastShot=t;}play('shot');const cam=this.cam,E=cam.getWorldPosition(new THREE.Vector3()),D=cam.getWorldDirection(new THREE.Vector3());
+  const S0=E.clone().addScaledVector(D,0.2),vel=D.clone().multiplyScalar(V0);
+  const m=new THREE.Mesh(this.ballGeo,this.ballMat);m.position.copy(S0);m.visible=false;this.scene.add(m);this.balls.push({m:m,p:S0.clone(),v:vel,t:0,st:'fly',run:timed?this.run.id:0});this.score.shots++;this.drawHud();}
+ accel(v,t,out){const s=v.length();const g=SET.real?G*DROP:G;out.copy(v).multiplyScalar(-KD*s);out.y-=g;
+  if(SET.real&&s>1){const lift=g*HOP*Math.pow(s/V0,HOP_P)*Math.exp(-t/SPIN_T),vh=v.clone().divideScalar(s),n=new THREE.Vector3(0,1,0).addScaledVector(vh,-vh.y);out.addScaledVector(n,lift);}return out;}
  updateBalls(dt){const rc=this.rc2||(this.rc2=new THREE.Raycaster()),a=new THREE.Vector3(),N=4;
   for(let i=this.balls.length-1;i>=0;i--){const b=this.balls[i];b.t+=dt;
    for(let k=0;k<N;k++){const h=dt/N,prev=b.p.clone();
@@ -330,7 +363,7 @@ class Game{
     if(b.st=='fly'){const seg=b.p.clone().sub(prev),L=seg.length();if(L>1e-6){rc.set(prev,seg.divideScalar(L));rc.far=L+BALL_R;const hh=rc.intersectObjects(this.hit,false)[0];if(hh){this.onHit(b,hh);break;}}}
     if(b.p.y<=BALL_R){b.p.y=BALL_R;b.st='rest';b.v.set(0,0,0);}}
    // keep the ball visible far away: grow it with distance
-   const d=b.p.distanceTo(this.cam.position);b.m.position.copy(b.p);b.m.scale.setScalar(Math.max(0.006,d*0.0045));
+   const d=b.p.distanceTo(this.cam.position);b.m.visible=true;b.m.position.copy(b.p);b.m.scale.setScalar(Math.max(0.006,d*0.0045/this.zoom));
    if((b.st=='rest'&&(b.rest=(b.rest||0)+dt)>1.2)||b.t>6||b.p.y<-1){this.scene.remove(b.m);this.balls.splice(i,1);}}}
  onHit(b,h){const info=h.object.userData.hit;b.p.copy(h.point).addScaledVector(h.face?h.face.normal.clone().transformDirection(h.object.matrixWorld):new THREE.Vector3(),0.004);
   b.st='drop';b.v.multiplyScalar(-0.06);
@@ -353,7 +386,7 @@ class Game{
   if(this.panelEl)this.panelEl.style.display='none';this.bigEl.style.display='flex';}
  // the words pop up big, then settle smaller
  say(t,kind){const sp=this.msgEl.firstChild;sp.classList.remove('pop');sp.textContent=t;if(t){void sp.offsetWidth;sp.classList.add('pop');speak(t,kind);}}
- startRun(){this.cancelRun();this.resEl.style.display='none';this.toStart();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});
+ startRun(){this.hideHint();this.cancelRun();this.resEl.style.display='none';this.toStart();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});
   this.balls.forEach(b=>this.scene.remove(b.m));this.balls=[];const R=this.run={st:1,id:(this.run.id||0)+1,shots:[],hits:[],timers:[]};
   this.setRunB();this.clockEl.style.display='block';this.clockEl.textContent='0.00';this.say('Shooter ready','ready');
   R.timers.push(setTimeout(()=>{if(this.run!==R)return;R.st=2;this.setRunB();this.say('Standby','standby');
@@ -383,7 +416,7 @@ class Game{
   h+='<div class="row"><button data-k="again" class="on">Again</button><button data-k="walk">Walk the stage</button></div>';this.resEl.innerHTML=h;this.resEl.style.display='block';}
 
  // ---------- screen bits ----------
- resetScore(){this.score={shots:0,A:0,C:0,D:0,S:0,H:0};this.resetLamps();this.drawHud();}
+ resetScore(){this.score={shots:0,A:0,C:0,D:0,S:0,H:0};this.zoomT=1;this.resetLamps();this.drawHud();}
  drawHud(){const s=this.score,pts=s.A*5+s.C*3+s.D+s.S*5-s.H*10;
   this.hudEl.innerHTML=`<b>${pts}</b> points &middot; ${s.shots} shot${s.shots==1?'':'s'}<br>A ${s.A} &middot; C ${s.C} &middot; D ${s.D} &middot; steel ${s.S}${s.H?' &middot; <span style="color:#ff6b6b">no-shoot '+s.H+'</span>':''}`;}
  drawReticle(){this.xh.innerHTML=reticleSvg(SET.style,COLS[SET.col][1]);}
@@ -392,6 +425,7 @@ class Game{
  drawPanel(){const p=this.panelEl,on=(b)=>b?' class="on"':'';
   p.innerHTML='<h4>Crosshair</h4><div class="grid">'+STYLES.map((n,i)=>`<button data-s="${i}"${on(SET.style==i)} aria-label="${n}"><svg viewBox="-60 -60 120 120">${reticleSvg(i,COLS[SET.col][1])}</svg></button>`).join('')+'</div>'+
    '<div class="row">'+COLS.map((c,i)=>`<button data-c="${i}"${on(SET.col==i)}>${c[0]}</button>`).join('')+'</div>'+
+   (TOUCH?'<h4>Zoom</h4><div class="row"><span style="flex:1">Spread two fingers on the dotted ring. Moving puts it back.</span><button data-k="zoomhint">Show me</button></div>':'')+
    '<h4>Shot</h4><div class="row"><button data-t="real"'+on(SET.real)+'>Realistic shot '+(SET.real?'on':'off')+'</button></div>'+
    '<div class="row"><button data-t="rel"'+on(SET.rel)+'>Release to fire '+(SET.rel?'on':'off')+'</button></div>'+
    '<div class="row">Hold on target <input type="range" min="10" max="200" step="5" value="'+SET.hold+'" data-h style="flex:1"> <span>'+SET.hold+' ms</span></div>'+
@@ -401,11 +435,11 @@ class Game{
    '<h4>Height</h4><div class="row">Eye height <input type="range" min="1.2" max="1.8" step="0.05" value="'+SET.eye+'" data-e style="flex:1"> <span>'+(+SET.eye).toFixed(2)+' m</span></div>'+
    '<h4>Hands</h4><div class="row"><button data-t="left"'+on(SET.left)+'>'+(SET.left?'Left-handed: aim on the left':'Right-handed: aim on the right')+'</button></div>'+
    '<div class="row" style="margin-top:10px"><button data-k="home">Back to the start</button><button data-k="done">Done</button></div>';
-  p.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s!=null)SET.style=+b.dataset.s;else if(b.dataset.c!=null)SET.col=+b.dataset.c;else if(b.dataset.t)SET[b.dataset.t]=!SET[b.dataset.t];else if(b.dataset.k=='done'){p.style.display='none';return;}else if(b.dataset.k=='home'){p.style.display='none';this.restart();return;}
+  p.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s!=null)SET.style=+b.dataset.s;else if(b.dataset.c!=null)SET.col=+b.dataset.c;else if(b.dataset.t)SET[b.dataset.t]=!SET[b.dataset.t];else if(b.dataset.k=='done'){p.style.display='none';return;}else if(b.dataset.k=='zoomhint'){p.style.display='none';this.zoomHint();return;}else if(b.dataset.k=='home'){p.style.display='none';this.restart();return;}
    saveSet();this.drawReticle();this.drawPanel();};
   const r=p.querySelector('[data-h]');r.oninput=()=>{SET.hold=+r.value;r.nextElementSibling.textContent=SET.hold+' ms';saveSet();};
   const ey=p.querySelector('[data-e]');ey.oninput=()=>{SET.eye=+ey.value;ey.nextElementSibling.textContent=SET.eye.toFixed(2)+' m';saveSet();};
   p.querySelectorAll('[data-n]').forEach(n=>{n.onchange=()=>{const v=+n.value;if(!isNaN(v)){SET[n.dataset.n]=Math.max(+n.min,Math.min(+n.max,v));saveSet();}};});}
- close(){this.cancelRun();try{window.speechSynthesis.cancel();}catch(e){}cancelAnimationFrame(this.raf);window.removeEventListener('resize',this.onResize);window.removeEventListener('keydown',this.onKey);window.removeEventListener('keyup',this.onKey);
+ close(){clearTimeout(this.zhT);this.zhAt=0;this.cancelRun();try{window.speechSynthesis.cancel();}catch(e){}cancelAnimationFrame(this.raf);window.removeEventListener('resize',this.onResize);window.removeEventListener('keydown',this.onKey);window.removeEventListener('keyup',this.onKey);
   if(this.renderer){this.renderer.dispose();this.renderer=null;}this.root.remove();RUNNING=null;if(this.onClose)this.onClose();}
 }
