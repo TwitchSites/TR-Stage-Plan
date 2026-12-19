@@ -311,14 +311,25 @@ button:disabled{opacity:.4}
 (function(){
 "use strict";
 // ================= constants =================
-var PVER='2026-12-16';            // targets drawn like the real thing, start point, turning arrow, 45 deg buttons, Mirror, hold to drag
+var PVER='2026-12-19';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
 var LW=10, LL=27;                 // one iPlay lane: 10 m across, 27 m long. Start at the bottom (east end), shooting up (west).
 var LEAN=0.4, SAMPLES=9;
 var TYPES={
  classic:{n:'Classic',w:.45,pre:'T'},mini:{n:'Mini',w:.30,pre:'T'},
- supermini:{n:'Super mini popper',w:.12,pre:'P',round:1,act:1},popper:{n:'Popper',w:.20,pre:'P',round:1,act:1},
- plate:{n:'Plate',w:.25,pre:'PL',round:1},ns:{n:'No-shoot',w:.45,pre:'NS'}};
-var TORDER=['classic','mini','supermini','popper','plate','ns'];
+ supermini:{n:'Super mini popper',w:.12,pre:'P',round:1,act:1,floor:.285},popper:{n:'Popper',w:.20,pre:'P',round:1,act:1,floor:.475},
+ plate:{n:'Plate',w:.25,pre:'PL',round:1},ns:{n:'No-shoot',w:.45,pre:'NS'},stop:{n:'Stop plate',w:.20,pre:'SP',round:1}};
+var TORDER=['classic','mini','supermini','popper','plate','ns','stop'];
+// ================= heights (19 Dec) =================
+// Height of the middle of the target, in metres. Classic, Mini and no-shoot always sit at 1.2. Poppers stand on the floor at the
+// standard height for their size (TYPES floor) unless q.h lifts them to 1.2, 1.3 or 1.4. Plates and the stop plate sit at 1.2 unless q.h says so.
+var MASS=1.2,RAISED=[1.2,1.3,1.4];
+function tcol(q){return q.type=='plate'?'#7d8794':q.type=='stop'?'#e0183c':'#d06a3a';}
+function htOpts(ty){return (TYPES[ty].floor?[0]:[]).concat(RAISED);}
+function htKey(q){return q.h>0?q.h:(TYPES[q.type].floor?0:MASS);}
+function htName(h){return h?h.toFixed(1)+' m high':'Floor';}
+function setHt(q,h){h=+h;var ty=TYPES[q.type];if(!ty.round||RAISED.indexOf(h)<0||(!ty.floor&&h==MASS))delete q.h;else q.h=h;}
+function faceH(q){var ty=TYPES[q.type];return ty.round?(q.h>0?q.h:(ty.floor||MASS)):MASS;}
+function stopOf(){return S.targets.filter(function(q){return q.type=='stop';})[0]||null;}
 var WTYPES=[['solid','Solid'],['window','Window'],['slot','Slot'],['door','Door']];
 var LANES={court_2:[3150,3670,30150,13670],court_1a:[1150,13670,28150,23670],court_1b:[1150,23670,28150,33670]};
 // printed target shapes (mm; w across from the centre line, h up from the bottom edge), from Printed parts'
@@ -348,14 +359,16 @@ function basic(){PANEL=1;
  targets:[t('T1','classic',5,15),t('P1','popper',1.5,13)],
  areas:[{pts:[[3.5,.4],[6.5,.4],[6.5,3.4],[3.5,3.4]]}]};}
 function t(id,ty,x,y,rot,act){return {id:id,type:ty,x:x,y:y,rot:rot||0,act:act||[]};}
-function snapshot(){return JSON.stringify({name:S.name,wallH:S.wallH,panel:S.panel,walls:S.walls.map(function(q){var o={x:q.x,y:q.y,rot:q.rot,type:q.type};return q.type=='door'?doorCopy(q,o):o;}),targets:S.targets,areas:S.areas,start:S.start?{x:S.start.x,y:S.start.y,face:S.start.face}:undefined,based:S.based||undefined,sid:S.sid||undefined,notes:S.notes||undefined,plays:S.plays||undefined});}
+function snapshot(){return JSON.stringify({name:S.name,wallH:S.wallH,panel:S.panel,walls:S.walls.map(function(q){var o={x:q.x,y:q.y,rot:q.rot,type:q.type};return q.type=='door'?doorCopy(q,o):o;}),targets:S.targets,areas:S.areas,start:S.start?{x:S.start.x,y:S.start.y,face:S.start.face,mk:S.start.mk||undefined}:undefined,based:S.based||undefined,sid:S.sid||undefined,notes:S.notes||undefined,plays:S.plays||undefined});}
 function load(j){var o=typeof j=='string'?JSON.parse(j):j;PANEL=o.panel||1;var W=[];
  (o.walls||[]).forEach(function(q){if(q.x!==undefined)W.push(q.type=='door'?doorCopy(q,pn(q.x,q.y,q.rot,q.type)):pn(q.x,q.y,q.rot,q.type));else if(q.a){var dx=q.b[0]-q.a[0],dy=q.b[1]-q.a[1],L=Math.hypot(dx,dy),n=Math.max(1,Math.round(L/PANEL)),ang=Math.atan2(dy,dx)*180/Math.PI;for(var i=0;i<n;i++){var f=(i+.5)/n;W.push(pn(q.a[0]+dx*f,q.a[1]+dy*f,ang,q.type));}}});
  var ar=(o.areas||[]).map(function(a){return a.pts?passFlag(a,{pts:a.pts.map(function(p){return [p[0],p[1]]})}):{pts:[[a.x0,a.y0],[a.x1,a.y0],[a.x1,a.y1],[a.x0,a.y1]]};});
  if(!ar.length&&o.points&&o.points.length){var xs=o.points.map(function(p){return p.x}),ys=o.points.map(function(p){return p.y}),x0=Math.min.apply(0,xs)-.3,x1=Math.max.apply(0,xs)+.3,y0=Math.min.apply(0,ys)-.3,y1=Math.max.apply(0,ys)+.3;ar=[{pts:[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]}];}
- S={name:o.name||'',wallH:o.wallH||1.8,panel:PANEL,walls:W,targets:o.targets||[],areas:ar,start:okStart(o.start),based:o.based||null,sid:o.sid||null,notes:o.notes||'',plays:o.plays||''};
+ S={name:o.name||'',wallH:o.wallH||1.8,panel:PANEL,walls:W,targets:okTargets(o.targets),areas:ar,start:okStart(o.start,(o.areas||[])[0]),based:o.based||null,sid:o.sid||null,notes:o.notes||'',plays:o.plays||''};
  S.targets.forEach(function(q){q.rot=q.rot||0;q.act=q.act||[];});UI.sel=null;UI.link=null;ver++;}
-function okStart(s){if(!s||!isFinite(+s.x)||!isFinite(+s.y))return null;return {x:Math.min(LW,Math.max(0,+s.x)),y:Math.min(LL,Math.max(0,+s.y)),face:angD(+s.face||0)};}
+// anything this version doesn't know is left out, and only the first stop plate is kept
+function okTargets(l){var sp=0;return (l||[]).filter(function(q){if(!q||!TYPES[q.type])return false;if(q.type=='stop'&&sp++)return false;setHt(q,q.h);return true;});}
+function okStart(s,a0){if(!s||!isFinite(+s.x)||!isFinite(+s.y))return null;var o={x:Math.min(LW,Math.max(0,+s.x)),y:Math.min(LL,Math.max(0,+s.y)),face:angD(+s.face||0)},m=s.mk||(a0&&a0.mk);if(MARKS[m])o.mk=m;return o;}
 function save(){if(LOCK)return;sset('gsp.cur',snapshot());}
 function commit(pre){if(snapshot()!==pre){undo.push(pre);if(undo.length>80)undo.shift();redo=[];ver++;save();}}
 function doUndo(){if(!undo.length)return;redo.push(snapshot());load(undo.pop());save();refresh();}
@@ -401,7 +414,11 @@ function angD(a){a=((a%360)+360)%360;return a>180?a-360:a;}
 function firstZone(){var z=zones(),m=z.filter(function(a){return !a.pass});return m[0]||z[0];}
 function startOf(){var s=S.start,f;if(s){f=clampFeet([s.x,s.y]);return {x:f[0],y:f[1],face:s.face||0,set:true};}f=clampFeet(centreOf(firstZone().pts));return {x:f[0],y:f[1],face:0,set:false};}
 function ensureStart(){if(!S.start){var s=startOf();S.start={x:s.x,y:s.y,face:s.face};}return S.start;}
-function goStart(){var s=startOf();P.fx=s.x;P.fy=s.y;P.face=s.face;}
+// Toes, heels or anywhere (19 Dec): the start point is the mark on the floor. Toes on it and the body is 0.14 m behind it, heels on it
+// and the body is 0.14 m in front. Anywhere: the shooter picks their own spot; Test still begins on the point.
+var MARKS={t:'Toes on the mark',h:'Heels on the mark',a:'Start anywhere'};
+function feetOf(){var s=startOf(),m=S.start&&S.start.mk,d=m=='t'?-.14:m=='h'?.14:0;if(d){var a=s.face*Math.PI/180,f=clampFeet([s.x+Math.sin(a)*d,s.y+Math.cos(a)*d]);s.x=f[0];s.y=f[1];}return s;}
+function goStart(){var s=feetOf();P.fx=s.x;P.fy=s.y;P.face=s.face;}
 function startR(){return Math.max(12,.3*V.z);}
 // a target faces the nearest point of any shooting area or passage (CEO 16 Dec: the nearest point, not the middle, for long stages)
 function nearestZonePt(p){var best=null,bd=1e9;zones().forEach(function(z){var e=edgeNear(p,z.pts);if(e.d<bd){bd=e.d;best=e.p;}});return best;}
@@ -619,7 +636,7 @@ function drawTarget(q,tier,halo){var z=V.z,ty=q.type,steel=!!TYPES[ty].round,w=t
  if(steel){var et=tier?Math.max(4.5,.03*z):Math.max(3,.012*z),pl=Math.max(4,.035*z);
   if(halo){cx.fillStyle=halo;cx.fillRect(-pw/2-3,-ls-4,pw+6,ls+et+7);}
   cx.fillStyle='#efece4';cx.strokeStyle='#6b6455';cx.fillRect(-pl/2,-ls-1,pl,ls);cx.strokeRect(-pl/2,-ls-1,pl,ls);
-  cx.fillStyle=tier||(ty=='plate'?'#7d8794':'#d06a3a');cx.strokeStyle='#2b2f36';cx.fillRect(-pw/2,0,pw,et);cx.strokeRect(-pw/2,0,pw,et);}
+  cx.fillStyle=tier||tcol(q);cx.strokeStyle='#2b2f36';cx.fillRect(-pw/2,0,pw,et);cx.strokeRect(-pw/2,0,pw,et);}
  else{var lo=(ty=='mini'?.126:.172)*z*k,hh=q.host&&canHost(q)?Math.max(2.5,.012*z):0,hg=hh?1.5:0;
   if(halo){cx.fillStyle=halo;cx.fillRect(-pw/2-3,-bt-ls-3,pw+6,bt+ls+ft+hg+hh+6);}
   for(var sd=-1;sd<=1;sd+=2){cx.fillStyle='#efece4';cx.strokeStyle='#6b6455';cx.fillRect(sd*lo-lw/2,-bt-ls,lw,ls);cx.strokeRect(sd*lo-lw/2,-bt-ls,lw,ls);}
@@ -634,8 +651,11 @@ function drawStart(){var s=startOf(),px=X(s.x),py=Y(s.y),R=startR(),test=UI.mode
  cx.fillStyle='rgba(255,255,255,.6)';cx.beginPath();cx.arc(0,0,R,0,7);cx.fill();
  cx.rotate(s.face*Math.PI/180);var lwd=Math.max(1.6,R*.1);cx.strokeStyle='#111';cx.lineWidth=lwd;cx.beginPath();cx.arc(0,0,R-lwd/2,0,7);cx.stroke();
  var r=R-1,wy=-.31*r,wx=Math.sqrt(r*r-wy*wy),sw=.24*r;cx.fillStyle='#111';cx.beginPath();cx.moveTo(0,-r);cx.lineTo(wx,wy);cx.lineTo(sw,.07*r);cx.lineTo(sw,.72*r);cx.lineTo(-sw,.72*r);cx.lineTo(-sw,.07*r);cx.lineTo(-wx,wy);cx.closePath();cx.fill();
+ var mk=S.start&&S.start.mk;if(mk=='t'||mk=='h'){var hw=Math.max(R+7,.3*V.z),ff=(mk=='t'?1:-1)*Math.max(R*.62,.14*V.z),fl=Math.max(R*.42,.13*V.z),fw=Math.max(R*.17,.05*V.z),fx=Math.max(R+2,.2*V.z);
+  cx.fillStyle='#2b4a8a';cx.strokeStyle='#fff';cx.lineWidth=1;[-1,1].forEach(function(sd){cx.beginPath();cx.ellipse(sd*fx,ff,fw,fl,0,0,7);cx.fill();cx.stroke();});
+  cx.fillStyle='#fff';cx.strokeStyle='#111';cx.lineWidth=1;var bh=Math.max(3,.05*V.z);cx.fillRect(-hw,-bh/2,hw*2,bh);cx.strokeRect(-hw,-bh/2,hw*2,bh);}
  cx.restore();
- if(!test&&V.z>9){cx.fillStyle=s.set||isSel?'#7a1010':'rgba(122,16,16,.6)';cx.font='bold '+(V.z>12?11:9)+'px Arial';cx.textAlign='center';cx.fillText('START',px,py+R+12);}}
+ if(!test&&V.z>9){cx.fillStyle=s.set||isSel?'#7a1010':'rgba(122,16,16,.6)';cx.font='bold '+(V.z>12?11:9)+'px Arial';cx.textAlign='center';cx.fillText('START'+({t:' (toes)',h:' (heels)',a:' (anywhere)'}[S.start&&S.start.mk]||''),px,py+R+(S.start&&S.start.mk=='t'&&s.face<60&&s.face>-60?Math.max(16,.14*V.z+.13*V.z):12)+2);}}
 // ---- turning (16 Dec): a picked target or the start point gets a pink stick out of its front with a blue right-angle arrow
 // head (rounded ends) on the end: drag it round to turn, 15 degree steps. On a target it points in (the way a shot travels to it),
 // on the start point it points out (the way the shooter faces). A picked wall gets a round knob past each end: drag one to swing
@@ -727,7 +747,7 @@ function midOf(a,i){var p=a.pts[i],q=a.pts[(i+1)%a.pts.length];return [(p[0]+q[0
 function statText(res){var el=document.getElementById('stat'),s='';
  if(UI.mode=='test'&&res.length){var c=[0,0,0],n=0;res.forEach(function(r){if(r.tier>=0&&lastRes.sel[r.t.id]){c[r.tier]++;n++;}});
   s='In view '+n+' | standing '+c[1]+', lean only '+c[2]+', no shot '+c[0];}
- else{var tg=S.targets.filter(function(q){return q.type!='ns'}).length;s=S.walls.length+' walls, '+tg+' targets'+(S.targets.length-tg?' + '+(S.targets.length-tg)+' no-shoot':'')+', '+areaCount();}
+ else{var tg=S.targets.filter(function(q){return q.type!='ns'&&q.type!='stop'}).length,sn=stopOf()?1:0,nn=S.targets.length-tg-sn;s=S.walls.length+' walls, '+tg+' targets'+(nn?' + '+nn+' no-shoot':'')+(sn?' + stop plate':'')+', '+areaCount();}
  if(UI.check){var bad=S.targets.filter(function(q){return q.type!='ns'&&!possible(q)}).length;s+=bad?'  |  no line of sight: '+bad:'  |  all targets can be shot';}
   if(UI.sel&&UI.sel.k=='wall'){var q=UI.sel.o;s='Panel: '+q.type+', '+PANEL+' m  |  '+s;}
   if(UI.sel&&UI.sel.k=='start'&&UI.mode=='build'){s='Start point, facing '+Math.round(UI.sel.o.face)+'\u00b0  |  '+s;}
@@ -804,6 +824,7 @@ if(UI.mode=='test'){var hb=rotBall();if(Math.hypot((hb[0]-p[0])*V.z,(hb[1]-p[1])
    startTool(p,sp);return;}
  if(tool=='link'){var hh=hit(p);var pre2=snapshot();
   if(hh&&hh.k=='target'){var q2=hh.o;if(TYPES[q2.type].act){UI.link=q2;toast('Now tap the target '+q2.id+' should activate');}
+   else if(UI.link&&q2.type=='stop')toast('The stop plate is always live');
    else if(UI.link){var i2=UI.link.act.indexOf(q2.id);if(i2>=0){UI.link.act.splice(i2,1);toast('Link removed');}else{S.targets.forEach(function(z){var k=z.act.indexOf(q2.id);if(k>=0)z.act.splice(k,1);});UI.link.act.push(q2.id);toast(UI.link.id+' activates '+q2.id);}commit(pre2);}
    else toast('Tap a popper first');}
   else UI.link=null;refresh(true);return;}
@@ -812,7 +833,8 @@ function moveDrag(h,p){return {k:'move',pre:snapshot(),p0:p.slice(),o:h.o,kind:h
 function startTool(p,sp){var tool=UI.tool;
  if(tool=='wall'){var a=snapPt(p,null,null);UI.sel=null;drag={k:'newwall',a:a,p0:p.slice(),pre:snapshot()};prev={k:'panels',list:[]};refresh(true);return;}
  if(tool=='area'){var a2=[gs(p[0]),gs(p[1])];drag={k:'newarea',a:a2,pre:snapshot()};prev={k:'rect',x0:a2[0],y0:a2[1],x1:a2[0],y1:a2[1]};draw();return;}
- if(tool=='target'){var pre=snapshot(),q=t(nextId(UI.ttype),UI.ttype,gs(p[0]),gs(p[1]),0,[]);q.x=Math.min(LW,Math.max(0,q.x));q.y=Math.min(LL,Math.max(0,q.y));q.rot=faceRot(q);S.targets.push(q);UI.sel={k:'target',o:q};
+ if(tool=='target'){if(UI.ttype=='stop'&&stopOf()){UI.sel={k:'target',o:stopOf()};refresh(true);toast('One stop plate per stage: drag the one you\'ve got');return;}
+  var pre=snapshot(),q=t(nextId(UI.ttype),UI.ttype,gs(p[0]),gs(p[1]),0,[]);q.x=Math.min(LW,Math.max(0,q.x));q.y=Math.min(LL,Math.max(0,q.y));q.rot=faceRot(q);setHt(q,(UI.th||{})[q.type]);S.targets.push(q);UI.sel={k:'target',o:q};
   drag={k:'move',pre:pre,p0:p.slice(),o:q,kind:'target',orig:JSON.parse(JSON.stringify(q)),isNew:true};refresh(true);return;}
  if(tool=='start'){var pre8=snapshot(),old=startOf(),f=clampFeet(clampP([gs(p[0]),gs(p[1])]));S.start={x:f[0],y:f[1],face:old.face};UI.sel={k:'start',o:S.start};
   drag={k:'move',pre:pre8,p0:p.slice(),o:S.start,kind:'start',orig:{x:f[0],y:f[1],face:old.face}};refresh(true);return;}}
@@ -869,7 +891,7 @@ function gesture(){raf=0;if(!two||ids.length<2)return;var A=ptrs[ids[0]],B=ptrs[
 // ================= throttled shadow refresh =================
 function schedChk(){}
 // ================= UI: tools, bar =================
-function nextId(ty){var pre=TYPES[ty].pre,n=0;S.targets.forEach(function(q){if(q.id.indexOf(pre)==0){var k=+q.id.slice(pre.length);if(!isNaN(k)&&TYPES[q.type].pre==pre&&k>n)n=k;}});return pre+(n+1);}
+function nextId(ty){if(ty=='stop')return 'SP';var pre=TYPES[ty].pre,n=0;S.targets.forEach(function(q){if(q.id.indexOf(pre)==0){var k=+q.id.slice(pre.length);if(!isNaN(k)&&TYPES[q.type].pre==pre&&k>n)n=k;}});return pre+(n+1);}
 var toolDefs=[['select','Select'],['wall','Wall'],['target','Target'],['area','Shoot area'],['start','Start'],['link','Link'],['delete','Delete']];
 function buildTools(){var el=document.getElementById('tools');if(UI.mode!='build'||LOCK){el.style.display='none';return;}el.style.display='flex';
  el.innerHTML=toolDefs.map(function(d){return '<button data-tool="'+d[0]+'" class="'+(UI.tool==d[0]?'on':'')+'">'+d[1]+'</button>'}).join('')+
@@ -892,12 +914,12 @@ function buildBar(){var el=document.getElementById('bar'),h='';
  else{var s=UI.sel,tool=UI.tool,L45=chip('rl','&#8634; 45'),R45=chip('rr','45 &#8635;');
   if(tool=='link'){h='<span class="txt">'+(UI.link?'Popper '+UI.link.id+' selected: tap a target to link / unlink it (active: '+(UI.link.act.join(', ')||'none')+')':'Tap a popper, then the target it activates.')+'</span>';}
   else if(tool=='delete'){h='<span class="txt">Tap anything to delete it.</span>';}
-  else if(s&&s.k=='target'){h=L45+R45+chip('face','Face the shooter')+chip('dup','Copy')+chip('del','Delete')+TORDER.map(function(k){return chip('stt:'+k,TYPES[k].n,s.o.type==k)}).join('')+(canHost(s.o)?chip('host',(s.o.host?'&#9745;':'&#9744;')+' Hostage plate',!!s.o.host):'')+'<span class="txt">'+s.o.id+(s.o.host?' with hostage plate':'')+(s.o.act.length?' activates '+s.o.act.join(', '):'')+'. Drag the blue arrow to turn it.</span>';}
+  else if(s&&s.k=='target'){h=L45+R45+chip('face','Face the shooter')+(s.o.type=='stop'?'':chip('dup','Copy'))+chip('del','Delete')+(TYPES[s.o.type].round?htOpts(s.o.type).map(function(v){return chip('ht:'+v,htName(v),htKey(s.o)==v)}).join(''):'')+TORDER.filter(function(k){return k!='stop'||s.o.type==k||!stopOf();}).map(function(k){return chip('stt:'+k,TYPES[k].n,s.o.type==k)}).join('')+(canHost(s.o)?chip('host',(s.o.host?'&#9745;':'&#9744;')+' Hostage plate',!!s.o.host):'')+'<span class="txt">'+s.o.id+(s.o.host?' with hostage plate':'')+(s.o.act.length?' activates '+s.o.act.join(', '):'')+(s.o.type=='stop'?' ends the run when it\'s hit':'')+', middle '+faceH(s.o).toFixed(TYPES[s.o.type].floor&&!s.o.h?3:1)+' m up. Drag the blue arrow to turn it.</span>';}
   else if(s&&s.k=='wall'){h=L45+R45+chip('wdup','Copy')+chip('del','Delete')+WTYPES.map(function(w){return chip('swt:'+w[0],w[1],s.o.type==w[0])}).join('')+(s.o.type=='door'?doorChips(s.o):'')+'<span class="txt">Drag a round end to swing it round the other end.</span>';}
-  else if(s&&s.k=='start'){h=L45+R45+chip('del','Delete')+'<span class="txt">Start point: Test, Reset to start and the 3D mode start here, facing its arrow. Drag it to move it, drag the blue arrow to turn it.</span>';}
+  else if(s&&s.k=='start'){h=L45+R45+Object.keys(MARKS).map(function(k){return chip('mk:'+k,MARKS[k],s.o.mk==k)}).join('')+chip('del','Delete')+'<span class="txt">Start point: Test, Reset to start and the 3D mode start here, facing its arrow. Toes or heels: the white bar is the mark on the floor. Drag it to move it, drag the blue arrow to turn it.</span>';}
   else if(s&&s.k=='area'){h=chip('del','Delete')+'<span class="txt">'+(s.o.pass?'Passage':'Shooting area')+', '+s.o.pts.length+' points. Drag a white dot to reshape, drag a + to add a point, double-tap a line to add one, double-tap a dot to remove it.</span>';}
   else if(tool=='wall'){h=WTYPES.map(function(w){return chip('wt:'+w[0],w[1],UI.wtype==w[0])}).join('')+chip('wr:0','Across',UI.wrot==0)+chip('wr:90','Along',UI.wrot==90)+'<span class="txt">Tap = one panel ('+PANEL+' m). Drag = a run of panels. With Window, Slot or Door picked, tap a wall panel to swap it.</span>';}
-  else if(tool=='target'){h=TORDER.map(function(k){return chip('tt:'+k,TYPES[k].n+' '+Math.round(TYPES[k].w*1000)+'mm',UI.ttype==k)}).join('')+'<span class="txt">Tap the stage to place. It turns to face the shooting area.</span>';}
+  else if(tool=='target'){h=TORDER.map(function(k){return chip('tt:'+k,TYPES[k].n+' '+Math.round(TYPES[k].w*1000)+'mm',UI.ttype==k)}).join('')+(TYPES[UI.ttype].round?'<span class="txt">Height</span>'+htOpts(UI.ttype).map(function(v){var d=(UI.th||{})[UI.ttype];return chip('tht:'+v,htName(v),(d==null?htKey({type:UI.ttype}):d)==v)}).join(''):'')+'<span class="txt">'+(UI.ttype=='stop'?'Optional, one per stage: hitting it ends the run. Without one, the run is timed to the last shot.':'Tap the stage to place. It turns to face the shooting area.')+'</span>';}
   else if(tool=='area'){h='<span class="txt">Drag a box for the shooting area. Then Select it to add corner points.</span>';}
   else if(tool=='start'){h='<span class="txt">Tap inside a red shooting area to put the start point there. There\'s one per stage.</span>';}
   else h=chip('mirror','&#8646; Mirror stage')+'<span class="txt">Select: tap to pick, drag to move. Touch and hold to move with any tool. Drag empty space to pan; pinch to zoom.</span>';}
@@ -913,7 +935,10 @@ document.getElementById('bar').addEventListener('click',function(e){var b=e.targ
  if(a.indexOf('wt:')==0){UI.wtype=a.slice(3);}
  else if(a.indexOf('tt:')==0){UI.ttype=a.slice(3);}
  else if(a.indexOf('swt:')==0&&s){s.o.type=a.slice(4);commit(pre);}
-  else if(a.indexOf('stt:')==0&&s){var nt=a.slice(4);UI.ttype=nt;if(!TYPES[nt].act)s.o.act=[];if(TYPES[nt].pre!=TYPES[s.o.type].pre){S.targets.forEach(function(z){var k=z.act.indexOf(s.o.id);if(k>=0)z.act.splice(k,1);});s.o.id=nextId(nt);}s.o.type=nt;if(!canHost(s.o))delete s.o.host;commit(pre);}
+  else if(a.indexOf('stt:')==0&&s){var nt=a.slice(4);UI.ttype=nt;if(!TYPES[nt].act)s.o.act=[];if(TYPES[nt].pre!=TYPES[s.o.type].pre){S.targets.forEach(function(z){var k=z.act.indexOf(s.o.id);if(k>=0)z.act.splice(k,1);});s.o.id=nextId(nt);}s.o.type=nt;if(!canHost(s.o))delete s.o.host;setHt(s.o,s.o.h);commit(pre);}
+ else if(a.indexOf('ht:')==0&&s){setHt(s.o,a.slice(3));commit(pre);}
+ else if(a.indexOf('tht:')==0){(UI.th=UI.th||{})[UI.ttype]=+a.slice(4);}
+ else if(a.indexOf('mk:')==0&&s){var mk=a.slice(3);if(s.o.mk==mk)delete s.o.mk;else s.o.mk=mk;commit(pre);}
  else if(a=='host'&&s){if(s.o.host)delete s.o.host;else s.o.host=true;commit(pre);}
   else if((a=='rl'||a=='rr')&&s){var dd=a=='rl'?45:-45;   // rot is anticlockwise on screen; the start point's face is clockwise
    if(s.k=='start')s.o.face=angD(s.o.face-dd);else{s.o.rot=((s.o.rot+dd)%360+360)%360;if(s.k=='wall'){fixW(s.o);alignEnds(s.o);}}commit(pre);}
@@ -953,8 +978,8 @@ function genBlender(){var lane=UI.lane,L=[];
  'WALL_H = '+Math.round(S.wallH*1000)+'        # wall height (mm)','WALL_T = 100          # wall thickness (mm)','# Each wall entry is one standard '+PANEL+' m panel.','COLL_NAME = "Stage '+esc(S.name)+'"','',
  '# walls: (u0, v0, u1, v1, type)   type = solid / window / slot / door','WALLS = [');
  S.walls.forEach(function(q){L.push('    ('+U(q.a[1])+', '+Vv(q.a[0])+', '+U(q.b[1])+', '+Vv(q.b[0])+', "'+q.type+'"),');});
- L.push(']','','# targets: (name, type, u, v, rotation_deg, activated_by, hostage_plate)','TARGETS = [');
- S.targets.forEach(function(q){var by='';S.targets.forEach(function(z){if(z.act.indexOf(q.id)>=0)by=z.id;});L.push('    ("'+esc(q.id)+'", "'+q.type+'", '+U(q.y)+', '+Vv(q.x)+', '+Math.round(q.rot||0)+', "'+esc(by)+'", '+(q.host&&canHost(q)?'True':'False')+'),');});
+ L.push(']','','# targets: (name, type, u, v, rotation_deg, activated_by, hostage_plate, height of its middle in mm)','TARGETS = [');
+ S.targets.forEach(function(q){var by='';S.targets.forEach(function(z){if(z.act.indexOf(q.id)>=0)by=z.id;});L.push('    ("'+esc(q.id)+'", "'+q.type+'", '+U(q.y)+', '+Vv(q.x)+', '+Math.round(q.rot||0)+', "'+esc(by)+'", '+(q.host&&canHost(q)?'True':'False')+', '+Math.round(faceH(q)*1000)+'),');});
 L.push(']','','# shooting areas: lists of (u, v) corner points','AREAS = [');
  S.areas.forEach(function(a){L.push('    ['+a.pts.map(function(q){return '('+U(q[1])+', '+Vv(q[0])+')'}).join(', ')+'],');});
  L.push(']','');
@@ -966,7 +991,7 @@ var PY_BODY=[
 'MATS = {"cloth": (0.62, 0.55, 0.42, 1), "wood": (0.55, 0.38, 0.2, 1), "card": (0.79, 0.62, 0.38, 1), "ns": (0.95, 0.95, 0.95, 1),',
 '        "steel": (0.35, 0.37, 0.4, 1), "popper": (0.82, 0.25, 0.12, 1), "fault": (0.8, 0.05, 0.05, 1),',
 '        "zone_a": (0.85, 0.35, 0.30, 1), "zone_c": (0.55, 0.75, 0.90, 1), "zone_d": (0.95, 0.80, 0.45, 1), "mdf": (0.60, 0.47, 0.33, 1)}','',
-'TARGET_BOTTOM = 250   # bottom edge of a Classic, Mini or no-shoot above the floor (mm)',
+'MIDDLE = {"classic": 280, "mini": 188}   # bottom edge to the middle of the silhouette (mm)',
 'ZONE_T = 3            # printed zone plates (mm)','FOAM_T = 3            # foam tabs between the zones and the back panel (mm)','PANEL_T = 9           # MDF back panel (mm)','',
 'def get_mat(name):','    m = bpy.data.materials.get("Stage_" + name)','    if m is None:','        m = bpy.data.materials.new("Stage_" + name)',
 '        m.diffuse_color = MATS[name]','        m.use_nodes = True','        b = m.node_tree.nodes.get("Principled BSDF")','        if b:','            b.inputs["Base Color"].default_value = MATS[name]','    return m','',
@@ -991,11 +1016,11 @@ var PY_BODY=[
 '    s = 0','    for lp in loops:','        m = len(lp)','        for i in range(m):','            a, b = s + i, s + (i + 1) % m','            faces.append((a, b, n + b, n + a))','        s += m',
 '    me = bpy.data.meshes.new(name)','    me.from_pydata(verts, [], faces)','    bm = bmesh.new()','    bm.from_mesh(me)','    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)','    bm.to_mesh(me)','    bm.free()','    me.update()',
 '    ob = bpy.data.objects.new(name, me)','    ob.location = (cx, cy, 0)','    ob.rotation_euler = (0, 0, rot)','    ob.data.materials.append(get_mat(mat))','    coll.objects.link(ob)','    return ob','',
-'def face_target(coll, nm, cx, cy, rot, shape, white):',
+'def face_target(coll, nm, cx, cy, rot, shape, white, zc):',
 '    """A target as printed: A, C and D zone plates on foam tabs, in front of the MDF back panel."""',
-'    sh = SHAPES[shape]','    first = plate(coll, nm + "_panel", cx, cy, rot, sh["panel"], -PANEL_T, 0, TARGET_BOTTOM, "mdf")',
-'    for zn in ("A", "C", "D"):','        plate(coll, nm + "_" + zn, cx, cy, rot, sh[zn], FOAM_T, FOAM_T + ZONE_T, TARGET_BOTTOM, "ns" if white else "zone_" + zn.lower())',
-'    part(coll, nm + "_post", cx, cy, rot, -PANEL_T - 15, 0, 30, 30, 0, TARGET_BOTTOM + 250, "steel")','    return first','',
+'    sh = SHAPES[shape]','    zb = zc - MIDDLE[shape]','    first = plate(coll, nm + "_panel", cx, cy, rot, sh["panel"], -PANEL_T, 0, zb, "mdf")',
+'    for zn in ("A", "C", "D"):','        plate(coll, nm + "_" + zn, cx, cy, rot, sh[zn], FOAM_T, FOAM_T + ZONE_T, zb, "ns" if white else "zone_" + zn.lower())',
+'    part(coll, nm + "_post", cx, cy, rot, -PANEL_T - 15, 0, 30, 30, 0, zb + 250, "steel")','    return first','',
 'OPENINGS = {"window": (900, 1500), "slot": (1250, 1450)}','',
 'def build_wall(coll, i, u0, v0, u1, v1, kind):','    ax, ay, bx, by = X(u0), Y(v0), X(u1), Y(v1)','    L = math.hypot(bx - ax, by - ay) * 1000.0',
 '    if L < 1:','        return','    rot = math.atan2(by - ay, bx - ax) - math.pi / 2   # part() lays the length along local y, so turn 90 deg (fixed 1 Dec)','    cx, cy = (ax + bx) / 2, (ay + by) / 2','    nm = "wall_%02d_%s" % (i, kind)','    top = 2000 if kind == "door" else WALL_H',
@@ -1003,11 +1028,11 @@ var PY_BODY=[
 '    elif kind in OPENINGS:','        sill, head = OPENINGS[kind]','        part(coll, nm + "_below", cx, cy, rot, 0, 0, WALL_T, L, 0, sill, "cloth")','        part(coll, nm + "_above", cx, cy, rot, 0, 0, WALL_T, L, head, WALL_H, "cloth")',
 '    n = max(1, int(round(L / 1200.0)))','    if kind == "door":','        n = 1','    for j in range(n + 1):','        part(coll, nm + "_post%d" % j, cx, cy, rot, 0, -L / 2 + L * j / n, 60, 60, 0, top, "wood")','',
 'def stand(coll, nm, cx, cy, rot, post, base):','    part(coll, nm + "_post", cx, cy, rot, 0, 0, post, post, 0, base, "steel")','',
-'def build_target(coll, nm, kind, u, v, rot_deg, by, host=False):','    cx, cy, rot = X(u), Y(v), math.radians(rot_deg)','    first = None',
-'    if kind in ("classic", "mini", "ns"):','        first = face_target(coll, nm, cx, cy, rot, "mini" if kind == "mini" else "classic", kind == "ns")',
-'    elif kind in ("popper", "supermini"):','        d = 200 if kind == "popper" else 120','        zc = 850 if kind == "popper" else 700','        part(coll, nm + "_base", cx, cy, rot, 0, 0, d * 0.8, d * 2, 0, 30, "steel")','        part(coll, nm + "_post", cx, cy, rot, 0, 0, d * 0.1, d * 0.1, 30, zc - d / 2, "steel")',
-'        first = part(coll, nm + "_plate", cx, cy, rot, 0, 0, 24, d, zc - d / 2, zc + d / 2, "popper", True)',
-'    elif kind == "plate":','        stand(coll, nm, cx, cy, rot, 30, 875)','        first = part(coll, nm + "_plate", cx, cy, rot, 0, 0, 24, 250, 875, 1125, "steel", True)',
+'def build_target(coll, nm, kind, u, v, rot_deg, by, host=False, zc=1200):','    cx, cy, rot = X(u), Y(v), math.radians(rot_deg)','    first = None',
+'    if kind in ("classic", "mini", "ns"):','        first = face_target(coll, nm, cx, cy, rot, "mini" if kind == "mini" else "classic", kind == "ns", zc)',
+'    elif kind in ("popper", "supermini", "stop"):','        d = 120 if kind == "supermini" else 200','        part(coll, nm + "_base", cx, cy, rot, 0, 0, d * 0.8, d * 2, 0, 30, "steel")','        part(coll, nm + "_post", cx, cy, rot, 0, 0, d * 0.1, d * 0.1, 30, zc - d / 2, "steel")',
+'        first = part(coll, nm + "_plate", cx, cy, rot, 0, 0, 24, d, zc - d / 2, zc + d / 2, "fault" if kind == "stop" else "popper", True)',
+'    elif kind == "plate":','        stand(coll, nm, cx, cy, rot, 30, zc - 125)','        first = part(coll, nm + "_plate", cx, cy, rot, 0, 0, 24, 250, zc - 125, zc + 125, "steel", True)',
 '    if first is not None and by:','        first["activated_by"] = by',
 '    if first is not None and host:','        first["hostage_plate"] = True   # ticked in the planner; the plate itself is not designed yet','',
 'def build_area(coll, i, pts):','    n = len(pts)','    for k in range(n):','        (u0, v0), (u1, v1) = pts[k], pts[(k + 1) % n]','        x0, y0, x1, y1 = X(u0), Y(v0), X(u1), Y(v1)',
@@ -1015,7 +1040,7 @@ var PY_BODY=[
 'def main():','    old = bpy.data.collections.get(COLL_NAME)','    if old:','        for ob in list(old.objects):','            bpy.data.objects.remove(ob, do_unlink=True)','        bpy.data.collections.remove(old)',
 '    coll = bpy.data.collections.new(COLL_NAME)','    bpy.context.scene.collection.children.link(coll)',
 '    for i, (u0, v0, u1, v1, kind) in enumerate(WALLS, 1):','        build_wall(coll, i, u0, v0, u1, v1, kind)',
-'    for (nm, kind, u, v, rot, by, host) in TARGETS:','        build_target(coll, "target_" + nm, kind, u, v, rot, by, host)',
+'    for (nm, kind, u, v, rot, by, host, zc) in TARGETS:','        build_target(coll, "target_" + nm, kind, u, v, rot, by, host, zc)',
 '    for i, pts in enumerate(AREAS, 1):','        build_area(coll, i, pts)',
 '    print("Stage built: %d walls, %d targets, %d shooting areas" % (len(WALLS), len(TARGETS), len(AREAS)))','',
 'main()',''].join('\n');
@@ -1986,7 +2011,7 @@ var PUB=[
  {n:8,name:'Juniors Warm-up',by:'Kez',age:0,sum:9,cnt:2,plays:'Close minis and plates for the juniors. Nothing tricky.',
   d:STG('Juniors Warm-up',[],[TG('T1','mini',3,7),TG('T2','mini',5,7.5),TG('T3','mini',7,7),TG('PL1','plate',4,9.5),TG('PL2','plate',6,9.5)],[AR(3.5,.4,6.5,2.2)]),com:[]}
 ];
-function stats(d){var c={classic:0,mini:0,supermini:0,popper:0,plate:0,ns:0},hn=0,act={};(d.targets||[]).forEach(function(q){c[q.type]=(c[q.type]||0)+1;if(q.host)hn++;(q.act||[]).forEach(function(id){act[id]=1;});});
+function stats(d){var c={classic:0,mini:0,supermini:0,popper:0,plate:0,ns:0,stop:0},hn=0,act={};(d.targets||[]).forEach(function(q){c[q.type]=(c[q.type]||0)+1;if(q.host)hn++;(q.act||[]).forEach(function(id){act[id]=1;});});
  var paper=c.classic+c.mini,metal=c.supermini+c.popper+c.plate,an=Object.keys(act).length;return {c:c,hc:hn+c.ns,two:paper,one:metal,max:paper*10+metal*5,rds:paper*2+metal,tg:paper+metal,hn:hn,an:an,h:hn>0,a:an>0};}
 // the examples get the same shape as stages from the Sheet: hidden id, version, sent time, approved reviews tagged with a version
 PUB.forEach(function(r){r.id='ex'+r.n;r.v=r.v||1;r.notes=r.notes||'';r.sent=Date.now()-r.age*864e5-((r.n*37)%19+1)*36e5-r.n*41e3;r.rev=(r.com||[]).map(function(c){return {n:c.n,t:c.t,v:1,sent:Date.now()-c.d*864e5-5e6};});r.st=stats(r.d);});
@@ -2009,7 +2034,7 @@ function drawStage(c,d,mode,w0,h0){if(mode=='land')return drawLand(c,d,w0,h0);va
  var WC={solid:'#8a5a2b',window:'#4a90d9',slot:'#c07bd8',door:'#4caf7a'};
  (d.walls||[]).forEach(function(q){var r=q.rot*Math.PI/180,h=(d.panel||1)/2;g.strokeStyle=WC[q.type]||'#8a5a2b';g.lineWidth=Math.max(1.6,.12*mn);g.beginPath();g.moveTo(px(q.x-Math.cos(r)*h),py(q.y-Math.sin(r)*h));g.lineTo(px(q.x+Math.cos(r)*h),py(q.y+Math.sin(r)*h));g.stroke();});
  if(mode=='full'){(d.targets||[]).forEach(function(q){(q.act||[]).forEach(function(id){var o=(d.targets||[]).filter(function(z){return z.id==id;})[0];if(!o)return;g.strokeStyle='#d35400';g.lineWidth=1;g.setLineDash([3,2]);g.beginPath();g.moveTo(px(q.x),py(q.y));g.lineTo(px(o.x),py(o.y));g.stroke();g.setLineDash([]);});});}
- (d.targets||[]).forEach(function(q){var ty=TYPES[q.type]||TYPES.classic,col=q.type=='ns'?'#f6f6f6':ty.round?(q.type=='plate'?'#7d8794':'#d06a3a'):'#c9a56b';g.fillStyle=col;g.strokeStyle='#222';g.lineWidth=.8;
+ (d.targets||[]).forEach(function(q){var ty=TYPES[q.type]||TYPES.classic,col=q.type=='ns'?'#f6f6f6':ty.round?tcol(q):'#c9a56b';g.fillStyle=col;g.strokeStyle='#222';g.lineWidth=.8;
   if(ty.round){g.beginPath();g.arc(px(q.x),py(q.y),Math.max(1.8,ty.w/2*mn*1.3),0,7);g.fill();g.stroke();}
   else{var w=Math.max(4,ty.w*sx),hh=Math.max(2.4,.12*sy);g.fillRect(px(q.x)-w/2,py(q.y)-hh/2,w,hh);g.strokeRect(px(q.x)-w/2,py(q.y)-hh/2,w,hh);
    if(q.type=='ns'){g.strokeStyle='#c0392b';g.beginPath();g.moveTo(px(q.x)-w/2,py(q.y)-hh/2);g.lineTo(px(q.x)+w/2,py(q.y)+hh/2);g.stroke();}
@@ -2024,7 +2049,7 @@ function drawLand(c,d,w0,h0){var dp=window.devicePixelRatio||1,W=w0,H=h0;c.width
  (d.areas||[]).forEach(function(a){g.beginPath();a.pts.forEach(function(p,i){var q=P(p[0],p[1]);if(i)g.lineTo(q[0],q[1]);else g.moveTo(q[0],q[1]);});g.closePath();g.fillStyle='rgba(200,40,40,.25)';g.fill();g.strokeStyle='#c0392b';g.lineWidth=1;g.stroke();});
  var WC={solid:'#8a5a2b',window:'#4a90d9',slot:'#c07bd8',door:'#4caf7a'};
  (d.walls||[]).forEach(function(q){var r=q.rot*Math.PI/180,h=(d.panel||1)/2,a=P(q.x-Math.cos(r)*h,q.y-Math.sin(r)*h),b=P(q.x+Math.cos(r)*h,q.y+Math.sin(r)*h);g.strokeStyle=WC[q.type]||'#8a5a2b';g.lineWidth=Math.max(1.5,.14*k);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();});
- (d.targets||[]).forEach(function(q){var ty=TYPES[q.type]||TYPES.classic,col=q.type=='ns'?'#f6f6f6':ty.round?(q.type=='plate'?'#7d8794':'#d06a3a'):'#c9a56b',p=P(q.x,q.y);g.fillStyle=col;g.strokeStyle='#222';g.lineWidth=.7;
+ (d.targets||[]).forEach(function(q){var ty=TYPES[q.type]||TYPES.classic,col=q.type=='ns'?'#f6f6f6':ty.round?tcol(q):'#c9a56b',p=P(q.x,q.y);g.fillStyle=col;g.strokeStyle='#222';g.lineWidth=.7;
   if(ty.round){g.beginPath();g.arc(p[0],p[1],Math.max(1.6,ty.w/2*k*1.4),0,7);g.fill();g.stroke();}
   else{var w=Math.max(2.2,.14*k),hh=Math.max(3.5,ty.w*k);g.fillRect(p[0]-w/2,p[1]-hh/2,w,hh);g.strokeRect(p[0]-w/2,p[1]-hh/2,w,hh);
    if(q.host){g.fillStyle='#fff';g.strokeStyle='#c0392b';g.beginPath();g.arc(p[0],p[1],1.4,0,7);g.fill();g.stroke();}}});
@@ -2102,9 +2127,9 @@ function lockbarHtml(){var r=LOCK.r,a=avg(r),pc=(sjson('tr.com',{})[r.id]||[]).l
 function showLockMsg(){var m=el('lockmsg');m.innerHTML='<p><b>Sorry, you can\'t edit other people\'s stages.</b> If this one\'s yours, sorry about that: it only opens for editing on the phone it was sent from.</p><p>Want to start your own design from this stage?</p><div class="row"><button class="pri" data-k="remix">Remix it</button><button class="ghost" data-k="no">Not now</button></div>';m.style.display='block';}
 function hideLockMsg(){var m=el('lockmsg');if(m)m.style.display='none';}
 function canon(o){return JSON.stringify({w:(o.walls||[]).map(function(q){return [+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),q.type].concat(q.type=='door'?[q.ds||'',q.dh?1:0,q.dw||0]:[]);}),
- t:(o.targets||[]).map(function(q){return [q.id,q.type,+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),(q.act||[]).join(','),q.host?1:0];}),
+ t:(o.targets||[]).map(function(q){return [q.id,q.type,+(+q.x).toFixed(2),+(+q.y).toFixed(2),Math.round(q.rot||0),(q.act||[]).join(','),q.host?1:0].concat(q.h?[q.h]:[]);}),
   a:(o.areas||[]).map(function(a){return a.pts.map(function(p){return [+(+p[0]).toFixed(2),+(+p[1]).toFixed(2)];});}),
-  s:o.start?[+(+o.start.x).toFixed(2),+(+o.start.y).toFixed(2),Math.round(o.start.face||0)]:0});}
+  s:o.start?[+(+o.start.x).toFixed(2),+(+o.start.y).toFixed(2),Math.round(o.start.face||0)].concat(o.start.mk?[o.start.mk]:[]):0});}
 function hashOf(s){var h=5381;for(var i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h.toString(36);}
 function unchangedRemix(){return !!(S.based&&S.based.sig==hashOf(canon(JSON.parse(snapshot()))));}
 function doRemix(){var r=LOCK.r,kept=keepOwn();hideLockMsg();
@@ -2187,7 +2212,7 @@ function sendPage(){var own=ownSent(),pr=sendProblems(),h=shTop(own?'Send change
   '<label for="sE">Email (optional, so we can talk it over with you)</label><input class="full" type="email" id="sE" maxlength="80" value="'+hx(sget('tr.mail')||'')+'">'+
   '<button class="pri" data-s="dosend"'+(pr.length?' disabled':'')+' style="width:100%;padding:14px;margin-top:10px">'+(own?'Send changes':'Send this stage')+'</button>'+
   '<p class="hint">Your share link shows \'pending\' until we\'ve reviewed the stage for errors or anything inappropriate.</p>';page(h);}
-function stageData(){var o=JSON.parse(snapshot());delete o.sid;delete o.notes;delete o.plays;delete o.based;return o;}
+function stageData(){var o=JSON.parse(snapshot());delete o.sid;delete o.notes;delete o.plays;delete o.based;if(o.start&&o.start.mk&&o.areas[0])o.areas[0].mk=o.start.mk;return o;}   // the Sheet only keeps the start's x, y and face, so toes or heels rides on the first area
 function doSend(){var nm=el('sN').value.trim(),pl=el('sP').value.trim(),no=el('sO').value.trim(),by=el('sB').value.trim(),em=el('sE').value.trim(),own=ownSent(),btn=sheet.querySelector('[data-s=dosend]');
  if(!pl){toast('Add how it plays first.');el('sP').focus();return;}
  S.name=nm;S.plays=pl;S.notes=no;save();if(by)sset('tr.name',by);if(em)sset('tr.mail',em);
@@ -2328,8 +2353,8 @@ function logoHtml(pre){var b=el('splash').querySelector('.bx');if(!b)return '';
 var LOGO_M='';
 // the 3D mode (an easter egg for now): its code and models load only when it's opened
 function open3D(){if(location.protocol=='file:'){toast('The 3D mode runs on the website, not from a saved copy.');return;}
-  toast('Opening the 3D mode');var st=JSON.parse(snapshot()),sp=startOf();
-  import('./3d/td.js?v='+PVER).then(function(m){m.open({stage:st,panel:PANEL,feet:[sp.x,sp.y],face:sp.face,onClose:function(){draw();}});})
+  toast('Opening the 3D mode');var st=JSON.parse(snapshot()),sp=feetOf(),mk=startOf();mk.k=(S.start&&S.start.mk)||'';
+  import('./3d/td.js?v='+PVER).then(function(m){m.open({stage:st,panel:PANEL,feet:[sp.x,sp.y],face:sp.face,mark:mk,onClose:function(){draw();}});})
   .catch(function(e){try{console.error(e);}catch(x){}toast('The 3D mode couldn\'t load.');});}
 (function(){var h=el('hlogo');if(h)h.innerHTML=logoHtml('hl');LOGO_M=logoHtml('ml');
  var taps=[];if(h)h.addEventListener('click',function(){var t=Date.now();taps=taps.filter(function(x){return t-x<700;});taps.push(t);
@@ -2351,6 +2376,7 @@ var HF={ // face-on, 40 x 48
  host:function(){return HF.tgt('#c9a56b')+'<circle cx="16" cy="30" r="9" fill="#fff" stroke="#c0392b" stroke-width="1.4"/>';},
  popper:function(s){s=s||1;var o=(1-s)*20,y=48-46*s,k=function(v){return (o+v*s).toFixed(1);},j=function(v){return (y+v*s).toFixed(1);};return '<rect x="'+k(9)+'" y="'+j(41)+'" width="'+(22*s)+'" height="'+(4*s)+'" fill="#555"/><polygon points="'+k(16.5)+','+j(15)+' '+k(23.5)+','+j(15)+' '+k(28)+','+j(41)+' '+k(12)+','+j(41)+'" fill="#d06a3a" stroke="#4a1d0a"/><circle cx="20" cy="'+j(9)+'" r="'+(7*s)+'" fill="#d06a3a" stroke="#4a1d0a"/>';},
  supermini:function(){return HF.popper(.55);},
+ stop:function(){return '<rect x="19" y="26" width="2" height="16" fill="#555"/><rect x="10" y="42" width="20" height="4" fill="#555"/><circle cx="20" cy="16" r="11" fill="#e0183c" stroke="#fff" stroke-width="1.6"/><text x="20" y="18.6" font-size="7" text-anchor="middle" font-weight="900" fill="#fff">STOP</text>';},
  plate:function(){return '<rect x="19" y="26" width="2" height="16" fill="#555"/><rect x="10" y="42" width="20" height="4" fill="#555"/><circle cx="20" cy="16" r="11" fill="#7d8794" stroke="#2d3238" stroke-width="1.2"/>';},
  solid:function(){return '<rect x="3" y="4" width="34" height="40" fill="#8a5a2b" stroke="#3b230d"/><rect x="5" y="6" width="30" height="36" fill="#2a2230" opacity=".7"/>';},
  window:function(){return HF.solid()+'<rect x="10" y="12" width="20" height="13" fill="#0b0716" stroke="#4a90d9" stroke-width="1.6"/>';},
@@ -2368,6 +2394,7 @@ var HM={ // map symbols, 44 x 26, drawn like the planner draws them (from above:
  popper:function(){return HM.steel(14,'#d06a3a');},
  supermini:function(){return HM.steel(9,'#d06a3a');},
  plate:function(){return HM.steel(17,'#7d8794');},
+ stop:function(){return HM.steel(14,'#e0183c');},
  start:function(){return '<circle cx="22" cy="13" r="10" fill="rgba(255,255,255,.6)" stroke="#111" stroke-width="1.4"/><path d="M22 3.8L30.9 10.2L24.1 13.6V19.7H19.9V13.6L13.1 10.2Z" fill="#111"/>';},
  wall:function(t){var col={solid:'#8a5a2b',window:'#4a90d9',slot:'#c07bd8',door:'#4caf7a'}[t];if(t=='solid')return '<rect x="4" y="10" width="36" height="6" fill="'+col+'" stroke="rgba(0,0,0,.45)"/>';
   return '<rect x="4" y="10" width="6.5" height="6" fill="#8a5a2b"/><rect x="33.5" y="10" width="6.5" height="6" fill="#8a5a2b"/><path d="M10.5 13H33.5" stroke="'+col+'" stroke-width="2.7" stroke-dasharray="6 3"/><rect x="4" y="10" width="36" height="6" fill="none" stroke="rgba(0,0,0,.45)"/>';},
@@ -2399,16 +2426,16 @@ function helpPages(cur){return hsec('The pages','<div class="hl">'+HPAGES.map(fu
 var HPARTS=[['Classic target','classic',HM.classic,'Paper target, 2 hits. 10 points.'],['Mini target','mini',HM.mini,'Smaller paper target, 2 hits.'],
  ['Hostage plate','host',HM.host,'A white plate over a Classic or Mini (the red band on the map). Hitting it costs you.'],['No-shoot','ns',HM.ns,'A civilian target, striped like danger tape on the map. Don\'t shoot it.'],
  ['Popper','popper',HM.popper,'Knock it down, 1 hit. It can bring up another target.'],['Super mini popper','supermini',HM.supermini,'A tiny popper, 1 hit.'],
- ['Plate','plate',HM.plate,'Steel plate, 1 hit.'],['Solid wall','solid',function(){return HM.wall('solid');},'A wall panel. You can\'t see or shoot through it.'],
+ ['Plate','plate',HM.plate,'Steel plate, 1 hit.'],['Stop plate','stop',HM.stop,'Optional, one per stage. Hitting it ends the run and sets your time. No points. Without one, your time is your last shot.'],['Solid wall','solid',function(){return HM.wall('solid');},'A wall panel. You can\'t see or shoot through it.'],
  ['Window','window',function(){return HM.wall('window');},'A panel with a window to shoot through.'],['Slot','slot',function(){return HM.wall('slot');},'A panel with a narrow port to shoot through.'],
  ['Door','door',function(){return HM.wall('door');},'A doorway. Pick it to set it Ajar or Closed and to flip the hinge side and the swing side.'],['Shooting area','',HM.area,'Where the shooter can stand. They can lean 0.4 m past its edge. Areas that don\'t touch get a 1 m passage: tap Make it for me.'],
- ['Popper link','',HM.link,'The orange arrow: hitting the popper brings up the target it points at.'],
- ['Start point','',HM.start,'Where the shooter starts, facing the arrow. Test, Reset to start and the 3D mode all start here.']];
+ ['Popper link','',HM.link,'The orange arrow: hitting the popper switches on the target it points at. In the 3D mode that target has lights on its legs: red is off and hits don\'t count, orange is waking up, green is live.'],
+ ['Start point','',HM.start,'Where the shooter starts, facing the arrow. Test, Reset to start and the 3D mode all start here. Pick it to set toes on the mark, heels on the mark or start anywhere.']];
 function helpHtml(pg){var h='';
  h+=helpPages(pg);
  if(pg=='build'){
    h+=hsec('Quick start',hgest([['tap','Tap something to pick it, whatever tool is on. Tap empty floor to place a new wall, target or start point.'],['hold','Touch and hold anything to move it, whatever tool is on.'],['slide','Drag to move what you picked. Drag the blue arrow out the front of a target or the start point to turn it. Drag a round end of a wall to swing it.'],['pinch','Pinch to zoom in and out.'],['two','Two fingers drag the stage around.']]));
-  h+=hsec('Buttons',hrows([[hb('Select'),'Pick and move things. Picked things show their own buttons at the bottom.'],[hb('Wall'),'Tap for one panel, drag for a run of panels. Pick solid, window, slot or door at the bottom. With window, slot or door picked, tap a wall panel to swap it.'],[hb('Target'),'Pick a type at the bottom, then tap the stage to place it. It turns to face the nearest point of the shooting area.'],[hb('Shoot area'),'Drag a box where the shooter stands.'],[hb('Start'),'Tap inside the shooting area to put the start point there. One per stage.'],[hb('Link'),'Tap a popper, then the target it brings up.'],[hb('Delete'),'Tap anything to remove it.'],[hb('&#8634; 45 &nbsp;45 &#8635;'),'Turn what you picked 45 degrees.'],[hb('Face the shooter'),'Turns a picked target to face the nearest point of the shooting area.'],[hb('Mirror stage'),'Flips the whole stage left to right. It shows at the bottom when nothing is picked, and in the Menu.'],[hb('&#8630; &#8631;'),'Undo and redo.'],[hb('+ &minus; Fit'),'Zoom in, out, or fit the whole lane.'],[hb('Shadow'),'Greys out what can\'t be seen from anywhere in the shooting area, and rings targets that can\'t be shot.']]));
+  h+=hsec('Buttons',hrows([[hb('Select'),'Pick and move things. Picked things show their own buttons at the bottom.'],[hb('Wall'),'Tap for one panel, drag for a run of panels. Pick solid, window, slot or door at the bottom. With window, slot or door picked, tap a wall panel to swap it.'],[hb('Target'),'Pick a type at the bottom, then tap the stage to place it. It turns to face the nearest point of the shooting area.'],[hb('Shoot area'),'Drag a box where the shooter stands.'],[hb('Start'),'Tap inside the shooting area to put the start point there. One per stage.'],[hb('Floor / 1.2 m high'),'How high a popper, plate or stop plate sits, to its middle. Floor is the standard popper height. Classic and Mini targets are always 1.2 m.'],[hb('Link'),'Tap a popper, then the target it brings up.'],[hb('Delete'),'Tap anything to remove it.'],[hb('&#8634; 45 &nbsp;45 &#8635;'),'Turn what you picked 45 degrees.'],[hb('Face the shooter'),'Turns a picked target to face the nearest point of the shooting area.'],[hb('Mirror stage'),'Flips the whole stage left to right. It shows at the bottom when nothing is picked, and in the Menu.'],[hb('&#8630; &#8631;'),'Undo and redo.'],[hb('+ &minus; Fit'),'Zoom in, out, or fit the whole lane.'],[hb('Shadow'),'Greys out what can\'t be seen from anywhere in the shooting area, and rings targets that can\'t be shot.']]));
   h+=hsec('The parts',hparts(HPARTS));}
  else if(pg=='test'||pg=='locked'){
   h+=hsec('Quick start',hgest([['slide','One finger moves the shooter around the shooting area.'],['hold','Drag the blue ball behind the shooter to turn them.'],['pinch','Pinch to zoom in and out.'],['two','Two fingers drag the stage around.']]));
