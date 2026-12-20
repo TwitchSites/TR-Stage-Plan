@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 const FPS=380, V0=FPS*0.3048, BALL_R=0.00375, KD=0.5*1.2*0.47*Math.PI*BALL_R*BALL_R/0.00022, G=9.81;
-const HOP=1, SPIN_T=1.2, HOP_P=0.5, DROP=1.2, LEAN=0.4, RUN=3.5, REACH=1.3, BODY_R=0.22;
+const HOP=1, SPIN_T=1.2, HOP_P=0.5, DROP=1.2, LEAN=0.4, RUN=3.5, REACH=1.3, BODY_R=0.22, NOSE=0.15;   // NOSE: how close to a wall you can stand
 const AJAR=15*Math.PI/180, TAP_OPEN=45*Math.PI/180, FULL=90*Math.PI/180;
 const STYLES=['Duplex','German','Red dot','Circle dot','Horseshoe','Petals','Broken ring','Ring'];
 const COLS=[['Green','#1fe048'],['Red','#ff2626'],['Black','#111111']];
@@ -18,8 +18,11 @@ const LAMP={red:'#ff2626',green:'#27ff5a'};
 // ZPX = px of spread that multiplies the view by 2.7 (gentle to start, so 100 px is 1.6x and 300 px is the full 4.5x), ZMAX = the most it goes. Pushing the move stick (or WASD) puts the view back to normal.
 const TOUCH=(navigator.maxTouchPoints||0)>0;   // no touch screen: no ring and no hint
 const RING=75,ZPX=200,ZMAX=4.5,FOV=62,TAN0=Math.tan(FOV/2*Math.PI/180);
+// ducking: the gaps in the window and slot walls (m, measured off the wall models). Push into one and your eye goes down to the
+// middle of its gap, as far down as you push, the same way a lean works; DUCK_R = how far from the wall it still works
+const GAP={window:[.92,1.47],slot:[1.28,1.47]},DUCK_R=0.8;
 const PTS={classic:5,mini:5};   // A zone; C 3, D 1, steel 5, no-shoot or hostage -10
-let SET={style:2,col:1,real:true,rel:false,hold:20,left:false,sound:true,voice:true,ping:true,eye:1.5,rmin:1,rmax:4,quiet:10,zoomed:false};   // zoomed: they've used the zoom, so the hint stops showing on opening
+let SET={style:2,col:1,real:true,rel:false,hold:20,left:false,sound:true,voice:true,ping:true,eye:1.5,rmin:1,rmax:4,quiet:10,zoomed:false,walk:1,aim:1};   // walk, aim: sensitivity, 1 = normal.   // zoomed: they've used the zoom, so the hint stops showing on opening
 try{Object.assign(SET,JSON.parse(localStorage.getItem('tr.3d')||'{}'));}catch(e){}
 function saveSet(){try{localStorage.setItem('tr.3d',JSON.stringify(SET));}catch(e){}}
 
@@ -84,7 +87,11 @@ async function glbBytes(){for(const f of ['./tr_assets.glb','./tr_assets.b64.jso
   let buf;if(f.endsWith('.glb'))buf=await r.arrayBuffer();else{let j;try{j=await r.json();}catch(e){continue;}const t=atob(j.b64||''),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);buf=u.buffer;}
   const h=new Uint8Array(buf,0,Math.min(4,buf.byteLength));if(h.length==4&&h[0]==0x67&&h[1]==0x6c&&h[2]==0x54&&h[3]==0x46)return buf;}
  throw new Error('the model file is missing');}
-function pack(){if(!packP){packP=glbBytes().then(b=>new GLTFLoader().parseAsync(b,'')).then(g=>{const m={};g.scene.children.slice().forEach(c=>{m[c.name]=c;});return m;});packP.catch(()=>{packP=null;});}return packP;}
+// The shade cloth is modelled as a thin box round the timber, so its flat top and bottom ends lie exactly on the timber's faces in the
+// window and slot openings and the two flicker. Cloth has no end face there, so those go; the front, back and sides stay.
+function trimCloth(m){const g=m.geometry,p=g.attributes.position,ix=g.index;if(!ix)return;const keep=[];for(let i=0;i<ix.count;i+=3){const a=ix.getX(i),b=ix.getX(i+1),c=ix.getX(i+2),y=[p.getY(a),p.getY(b),p.getY(c)];if(Math.max(...y)-Math.min(...y)>.002)keep.push(a,b,c);}
+ if(keep.length&&keep.length<ix.count)g.setIndex(keep);}
+function pack(){if(!packP){packP=glbBytes().then(b=>new GLTFLoader().parseAsync(b,'')).then(g=>{const m={};g.scene.children.slice().forEach(c=>{m[c.name]=c;if(/^(wall|window|slot)$/.test(c.name))c.traverse(x=>{if(x.isMesh&&x.material&&/ShadeCloth/i.test(x.material.name))trimCloth(x);});});return m;});packP.catch(()=>{packP=null;});}return packP;}
 function roleOf(o){while(o){if(o.userData&&o.userData.role)return o.userData.role;o=o.parent;}return '';}
 
 const CSS=`#td3{position:fixed;inset:0;z-index:80;background:#0b0716;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,Roboto,Arial,sans-serif;color:#efe7ff;overflow:hidden}
@@ -151,7 +158,7 @@ class Game{
   root.querySelector('.btns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;if(k=='close')this.close();else if(k=='run')this.runBtn();else this.togglePanel();});
   this.panelEl.addEventListener('pointerdown',e=>e.stopPropagation());
   this.prompt.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();if(this.promptDoor)this.tapDoor(this.promptDoor);});
-  pack().then(a=>{this.build(a);root.querySelector('.load').remove();this.tip('Left thumb: move. Right thumb: aim. Tap: fire. Double tap the crosshair to change it.');if(TOUCH&&!SET.zoomed)this.zoomHint();this.loop();})
+  pack().then(a=>{this.build(a);root.querySelector('.load').remove();this.tip('Left thumb: move. Right thumb: aim. Tap: fire. Double tap the crosshair to change it.'+(this.walls.some(q=>GAP[q.type])?' Push into a window or slot to duck, move to stand up.':''));if(TOUCH&&!SET.zoomed)this.zoomHint();this.loop();})
    .catch(e=>{console.error(e);root.querySelector('.load').textContent='The 3D models couldn’t load ('+((e&&e.message)||e)+'). Close and try again.';});}
 
  // ---------- the stage ----------
@@ -177,8 +184,10 @@ class Game{
    if(this.zones.some((o,oi)=>oi!=zi&&(inPoly(m,o)||o.some((p,k)=>dist(nearOn(m,p,o[(k+1)%o.length]),m)<.05))))continue;
    const f=fl.clone();const len=flAlongZ?fsz.z:fsz.x;if(flAlongZ){f.scale.z=L/len;f.rotation.y=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI/2;}else{f.scale.x=L/len;f.rotation.y=Math.atan2(b[1]-a[1],b[0]-a[0]);}
    f.position.copy(v3(m[0],m[1]));S.add(f);}});
-  // walls: solid, window, slot, door (door = frame and a leaf on its hinge)
-  (st.walls||[]).forEach(q=>{const r=(q.rot||0)*Math.PI/180,u=[Math.cos(r),Math.sin(r)];
+  // walls: solid, window, slot, door (door = frame and a leaf on its hinge). Where a solid wall was left in the same spot as a door,
+  // window or slot, the solid one is dropped: otherwise it would hide the opening and block the way
+  this.walls=(st.walls||[]).filter(q=>(q.type&&q.type!='solid')||!(st.walls||[]).some(o=>o.type&&o.type!='solid'&&Math.hypot(o.x-q.x,o.y-q.y)<.2&&Math.abs(Math.sin(((o.rot||0)-(q.rot||0))*Math.PI/180))<.2));
+  this.walls.forEach(q=>{const r=(q.rot||0)*Math.PI/180,u=[Math.cos(r),Math.sin(r)];
    if(q.type=='door'){this.addDoor(A.door,q,r,u,P);return;}
    const o=(A[q.type]||A.wall).clone();o.position.copy(v3(q.x,q.y));o.rotation.y=r;o.scale.x=P;S.add(o);o.traverse(m=>{if(m.isMesh)this.addHit(m,{k:'wall'});});});
   // the mark on the floor for a toes or heels start
@@ -247,7 +256,7 @@ class Game{
  toStart(){if(this.opt.mark&&this.opt.mark.k=='a'&&this.B)return;this.startPos();}
  startPos(){const o=this.opt,f=o.feet;let p=f?this.clampZ(f.slice()):null;
   if(!p){const z=this.zones[0];p=z.reduce((s,q)=>[s[0]+q[0]/z.length,s[1]+q[1]/z.length],[0,0]);p=this.clampZ(p);}
-  this.B=p;this.lean=[0,0];this.yaw=-(o.face||0)*Math.PI/180;this.pitch=-0.08;}
+  this.B=p;this.lean=[0,0];this.eyeH=SET.eye;this.hold=null;this.yaw=-(o.face||0)*Math.PI/180;this.pitch=-0.08;}
  restart(){this.cancelRun();this.run.st=0;this.setRunB();this.clockEl.style.display='none';this.say('');this.resEl.style.display='none';this.bigEl.style.display='none';this.startPos();this.resetScore();this.doors.forEach(d=>{d.ang=this.doorSet(d.q).st=='closed'?0:AJAR;d.tgt=null;this.setDoor(d);});
   this.balls.forEach(b=>this.scene.remove(b.m));this.balls=[];this.tip('Back to the start.');}
  inZones(p){return this.zones.some(z=>inPoly(p,z));}
@@ -261,15 +270,15 @@ class Game{
  bindInput(){const cv=this.cv;this.ptr={};this.keys={};this.stick=[0,0];this.lastCentre=0;this.pendFire=0;this.onT=0;
   cv.addEventListener('pointerdown',e=>{e.preventDefault();ac();try{cv.setPointerCapture(e.pointerId);}catch(x){}
    const left=e.clientX<this.W/2,kind=e.pointerType=='mouse'?'aim':((left!==!!SET.left)?'move':'aim');
-   this.ptr[e.pointerId]={kind:kind,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),moved:false,ring:e.pointerType!='mouse'&&this.inRing(e.clientX,e.clientY),yaw:this.yaw,pitch:this.pitch,zt:this.zoomT};
+   this.ptr[e.pointerId]={kind:kind,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),moved:false,ring:e.pointerType!='mouse'&&this.inRing(e.clientX,e.clientY),yaw:this.yaw,pitch:this.pitch,zt:this.zoomT,hold:this.hold};
    if(this.startPinch(e.pointerId))return;if(this.zhAt&&performance.now()-this.zhAt>3000)this.hideHint();
-   if(kind=='move'){this.stickEl.style.left=e.clientX+'px';this.stickEl.style.top=e.clientY+'px';}});
+   if(kind=='move'){const z=this.stickEl.style,w=120/SET.walk;z.left=e.clientX+'px';z.top=e.clientY+'px';z.width=z.height=w+'px';z.margin=(-w/2)+'px 0 0 '+(-w/2)+'px';}});
   cv.addEventListener('pointermove',e=>{const p=this.ptr[e.pointerId];if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
    if(Math.hypot(p.x-p.x0,p.y-p.y0)>10)p.moved=true;
    if(p.kind=='pinch'){this.movePinch();return;}
-   if(p.kind=='aim'&&p.moved){const k=0.0032/this.zoom;this.yaw-=dx*k;this.pitch=Math.max(-1.35,Math.min(1.35,this.pitch-dy*k));}
-   if(p.kind=='move'&&p.moved){let sx=(p.x-p.x0)/55,sy=(p.y-p.y0)/55;const m=Math.hypot(sx,sy);if(m>1){sx/=m;sy/=m;}this.stick=[sx,sy];this.stickEl.style.display='block';
-    this.stickEl.firstChild.style.transform=`translate(${sx*38}px,${sy*38}px)`;}});
+   if(p.kind=='aim'&&p.moved){const k=0.0032*SET.aim/this.zoom;this.yaw-=dx*k;this.pitch=Math.max(-1.35,Math.min(1.35,this.pitch-dy*k));}
+   if(p.kind=='move'&&p.moved){const R=55/SET.walk;let sx=(p.x-p.x0)/R,sy=(p.y-p.y0)/R;const m=Math.hypot(sx,sy);if(m>1){sx/=m;sy/=m;}this.stick=[sx,sy];this.stickEl.style.display='block';
+    this.stickEl.firstChild.style.transform=`translate(${sx*38/SET.walk}px,${sy*38/SET.walk}px)`;}});
   const up=e=>{const p=this.ptr[e.pointerId];if(!p)return;delete this.ptr[e.pointerId];if(p.kind=='pinch'){this.endPinch(p,e,true);return;}
    if(p.kind=='move'){this.stick=[0,0];this.stickEl.style.display='none';}
    if(!p.moved&&performance.now()-p.t0<300)this.tap(e.clientX,e.clientY);
@@ -282,7 +291,7 @@ class Game{
  startPinch(id){if(this.pinch)return false;const b=this.ptr[id];if(!b.ring)return false;
   const k=Object.keys(this.ptr).find(i=>i!=id&&this.ptr[i].ring&&this.ptr[i].kind!='pinch'&&(!this.ptr[i].moved||b.t0-this.ptr[i].t0<400));if(k===undefined)return false;const a=this.ptr[k];
   if(a.kind=='move'){this.stick=[0,0];this.stickEl.style.display='none';}else{this.yaw=a.yaw;this.pitch=a.pitch;}   // undo what the first finger did before the second landed
-  this.zoomT=a.zt;a.kind=b.kind='pinch';this.hideHint();this.pinch={a:a,b:b,d0:Math.hypot(a.x-b.x,a.y-b.y),z0:a.zt,far:0};this.zr.classList.add('on');return true;}
+  this.zoomT=a.zt;if(a.hold)this.hold=a.hold;a.kind=b.kind='pinch';this.hideHint();this.pinch={a:a,b:b,d0:Math.hypot(a.x-b.x,a.y-b.y),z0:a.zt,far:0};this.zr.classList.add('on');return true;}
  movePinch(){const q=this.pinch;if(!q||q.off)return;const d=Math.hypot(q.a.x-q.b.x,q.a.y-q.b.y)-q.d0;q.far=Math.max(q.far,Math.abs(d));if(d>40&&!SET.zoomed){SET.zoomed=true;saveSet();}this.zoomT=Math.max(1,Math.min(ZMAX,q.z0*Math.exp(d/ZPX)));}
  // the first finger up ends the zoom and it stays where it is; two quick taps that never spread still count as taps
  endPinch(p,e,up){const q=this.pinch;if(q){q.off=true;if(up&&q.far<12&&!p.moved&&performance.now()-p.t0<300)this.tap(e.clientX,e.clientY);}
@@ -310,15 +319,19 @@ class Game{
  update(dt,now){// move (stick or WASD), relative to where you're facing
   if((this.stick[0]||this.stick[1]||this.keys.w||this.keys.a||this.keys.s||this.keys.d||this.keys.arrowup||this.keys.arrowdown)&&!this.pinch)this.zoomT=1;   // moving puts the zoom back
   if(this.zoom!=this.zoomT){const z=this.zoom+(this.zoomT-this.zoom)*Math.min(1,dt*16);this.setZoom(Math.abs(z-this.zoomT)<0.003?this.zoomT:z);}
-  let sx=this.stick[0],sy=this.stick[1];const K=this.keys,held=this.run.st==1||this.run.st==2;if(held){sx=sy=0;}if(!held){if(K.w||K.arrowup)sy=-1;if(K.s||K.arrowdown)sy=1;if(K.a)sx=-1;if(K.d)sx=1;}if(K.arrowleft)this.yaw+=dt*1.8;if(K.arrowright)this.yaw-=dt*1.8;
+  let sx=this.stick[0],sy=this.stick[1];const K=this.keys,held=this.run.st==1||this.run.st==2;if(held){sx=sy=0;}if(!held){if(K.w||K.arrowup)sy=-1;if(K.s||K.arrowdown)sy=1;if(K.a)sx=-1;if(K.d)sx=1;}if(K.arrowleft)this.yaw+=dt*1.8*SET.aim;if(K.arrowright)this.yaw-=dt*1.8*SET.aim;
   const mag=Math.min(1,Math.hypot(sx,sy)),fw=[-Math.sin(this.yaw),Math.cos(this.yaw)],rt=[Math.cos(this.yaw),Math.sin(this.yaw)];
-  const mv=[(rt[0]*sx-fw[0]*sy)*RUN*dt,(rt[1]*sx-fw[1]*sy)*RUN*dt];let want=[this.B[0]+mv[0],this.B[1]+mv[1]],leanT=[0,0];
-  if(mag>0.02){let nb=this.clampZ(want);const off=[want[0]-nb[0],want[1]-nb[1]],ol=Math.hypot(off[0],off[1]);
-   if(ol>1e-5){const dir=[mv[0],mv[1]],dl=Math.hypot(dir[0],dir[1])||1;leanT=[dir[0]/dl*LEAN*mag,dir[1]/dl*LEAN*mag];}
+  const mv=[(rt[0]*sx-fw[0]*sy)*RUN*dt,(rt[1]*sx-fw[1]*sy)*RUN*dt];let want=[this.B[0]+mv[0],this.B[1]+mv[1]],leanT=[0,0],eyeT=SET.eye;
+  if(mag>0.02){this.hold=null;let nb=this.wallStop(this.B,this.clampZ(want));const off=[want[0]-nb[0],want[1]-nb[1]],ol=Math.hypot(off[0],off[1]);
+   if(ol>1e-5){const dir=[mv[0],mv[1]],dl=Math.hypot(dir[0],dir[1])||1;leanT=[dir[0]/dl*LEAN*mag,dir[1]/dl*LEAN*mag];
+    const gp=this.gapAhead(this.B,[dir[0]/dl,dir[1]/dl]);if(gp){eyeT+=(gp.mid-SET.eye)*mag*gp.k;
+     const st=Math.max(0,Math.min(1,(gp.dot-.5)/.2));nb=[nb[0]+(this.B[0]-nb[0])*st,nb[1]+(this.B[1]-nb[1])*st];if(mag*gp.k>.15)this.hold=[leanT,eyeT];}}   // you stay put while you aim up to about 45 degrees either way; push further sideways to slide along
    nb=this.doorBlock(this.B,nb);const st=dist(nb,this.B);this.B=nb;this.stepAcc=(this.stepAcc||0)+st;if(this.stepAcc>0.85){this.stepAcc=0;play('step');}}
+  else if(this.hold){leanT=this.hold[0];eyeT=this.hold[1];}   // let go while ducked and you stay down there, so you can zoom and aim; the next move lets you up
   const kl=Math.min(1,dt*7);this.lean=[this.lean[0]+(leanT[0]-this.lean[0])*kl,this.lean[1]+(leanT[1]-this.lean[1])*kl];
+  if(this.eyeH==null)this.eyeH=SET.eye;this.eyeH+=(eyeT-this.eyeH)*kl;
   const eye=this.leanStop(this.B,[this.B[0]+this.lean[0],this.B[1]+this.lean[1]]);
-  this.cam.position.set(eye[0],SET.eye,-eye[1]);this.cam.rotation.set(this.pitch,this.yaw,0);this.cam.updateMatrixWorld();
+  this.cam.position.set(eye[0],this.eyeH,-eye[1]);this.cam.rotation.set(this.pitch,this.yaw,0);this.cam.updateMatrixWorld();
   // doors opening after a tap
   this.doors.forEach(d=>{if(d.tgt!=null&&now>=(d.startAt||0)){d.ang=Math.min(d.tgt,d.ang+dt*2.5);if(d.ang>=d.tgt-1e-3)d.tgt=null;this.setDoor(d);}});
   this.updatePrompt();
@@ -326,11 +339,24 @@ class Game{
   if(SET.rel){const h=this.aimHit();if(h){if(!this.onT)this.onT=now;}else this.onT=0;}
   this.updateBalls(dt);this.updateFlash(now);this.updateLamps(now);
   if(this.run.st==3){const t=(now-this.run.t0)/1000;this.clockEl.textContent=t.toFixed(2);if(now-(this.run.lastShot||this.run.t0)>SET.quiet*1000)this.endRun('Auto stop: no shots for '+SET.quiet+' s');}}
+ // the window or slot wall you're pushing into: square on up to about 60 degrees off it counts in full, so turning to aim doesn't pop you up
+ gapAhead(B,dir){let best=null;this.walls.forEach(q=>{const g=GAP[q.type];if(!g)return;const r=(q.rot||0)*Math.PI/180,u=[Math.cos(r),Math.sin(r)],rx=B[0]-q.x,ry=B[1]-q.y,al=rx*u[0]+ry*u[1],d=-rx*u[1]+ry*u[0],ad=Math.abs(d);
+   if(Math.abs(al)>this.panel/2+.05||ad>DUCK_R||(best&&ad>=best.d))return;const sg=d>0?-1:1,dot=sg*(-dir[0]*u[1]+dir[1]*u[0]);if(dot<=.2)return;
+   const foot=[q.x+u[0]*al,q.y+u[1]*al],near=[B[0]+(foot[0]-B[0])*.97,B[1]+(foot[1]-B[1])*.97];if(ad>.02&&this.blockSegs().some(s=>this.segT(B,near,s[0],s[1])!==null))return;   // another wall is in front of it
+   best={d:ad,dot:dot,k:Math.min(1,(dot-.2)/.3),mid:(g[0]+g[1])/2};});return best;}
+ // walls inside the red area stop you NOSE short of them and you slide along. Where the red line itself runs closer than that, the line wins
+ wallStop(from,to){const segs=this.blockSegs();let p=to;
+  for(let n=0;n<3;n++){let hit=false;for(const s of segs){const a=s[0],b=s[1],q=nearOn(p,a,b),d=dist(q,p),cross=this.segT(from,p,a,b)!==null;if(!cross&&d>=NOSE)continue;
+    const df=dist(nearOn(from,a,b),from);if(!cross&&df<NOSE&&d>=df-1e-6)continue;   // already that close and not getting closer
+    const L=dist(a,b)||1,nx=-(b[1]-a[1])/L,ny=(b[0]-a[0])/L,sd=((from[0]-a[0])*nx+(from[1]-a[1])*ny)>=0?1:-1,al=((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/L,gap=Math.min(NOSE,Math.max(df,.02));
+    if(cross||(al>=0&&al<=L))p=[a[0]+(b[0]-a[0])/L*al+nx*sd*gap,a[1]+(b[1]-a[1])/L*al+ny*sd*gap];else{const k=gap/(d||1);p=[q[0]+(p[0]-q[0])*k,q[1]+(p[1]-q[1])*k];}hit=true;}
+   if(!hit)break;}
+  if(p!==to){p=this.clampZ(p);if(segs.some(s=>this.segT(from,p,s[0],s[1])!==null))return from;}return p;}
  // walls and door frames stop a lean; the eye stays 0.1 m short of them
  leanStop(a,b){if(dist(a,b)<1e-4)return b;const segs=this.blockSegs();let t=1;segs.forEach(s=>{const h=this.segT(a,b,s[0],s[1]);if(h!==null)t=Math.min(t,h);});
   if(t<1){const L=dist(a,b),tt=Math.max(0,t-0.1/L);return [a[0]+(b[0]-a[0])*tt,a[1]+(b[1]-a[1])*tt];}return b;}
  segT(p,q,a,b){const rx=q[0]-p[0],ry=q[1]-p[1],sx=b[0]-a[0],sy=b[1]-a[1],den=rx*sy-ry*sx;if(Math.abs(den)<1e-12)return null;const t=((a[0]-p[0])*sy-(a[1]-p[1])*sx)/den,u=((a[0]-p[0])*ry-(a[1]-p[1])*rx)/den;return t>=0&&t<=1&&u>=0&&u<=1?t:null;}
- blockSegs(){if(this._bs)return this._bs;const P=this.panel,out=[];(this.st.walls||[]).forEach(q=>{const r=(q.rot||0)*Math.PI/180,u=[Math.cos(r),Math.sin(r)],h=P/2,a=[q.x-u[0]*h,q.y-u[1]*h],b=[q.x+u[0]*h,q.y+u[1]*h];
+ blockSegs(){if(this._bs)return this._bs;const P=this.panel,out=[];this.walls.forEach(q=>{const r=(q.rot||0)*Math.PI/180,u=[Math.cos(r),Math.sin(r)],h=P/2,a=[q.x-u[0]*h,q.y-u[1]*h],b=[q.x+u[0]*h,q.y+u[1]*h];
   if(q.type=='door'){const st=h-Math.min(.4,P*.4);out.push([a,[a[0]+u[0]*st,a[1]+u[1]*st]],[[b[0]-u[0]*st,b[1]-u[1]*st],b]);}else out.push([a,b]);});return this._bs=out;}
  // a closed door stops you; an open or ajar one swings further as you walk into it (it only swings one way)
  doorBlock(from,to){for(const d of this.doors){const tip=this.leafTip(d,d.ang),near=nearOn(to,d.hinge,tip);if(dist(near,to)>=BODY_R)continue;
@@ -351,7 +377,7 @@ class Game{
  // drop below the dot on a level shot: about 1 cm at 10 m, 4 cm at 15 m, 12 cm at 20 m. DROP scales all of it: 1.2 = 20% more than 1
  fire(){if(!this.renderer)return;if(this.run.st==1||this.run.st==2){this.tip('Wait for the beep');return;}
   const timed=this.run.st==3;if(timed){const t=performance.now();this.run.shots.push((t-this.run.t0)/1000);this.run.lastShot=t;}play('shot');const cam=this.cam,E=cam.getWorldPosition(new THREE.Vector3()),D=cam.getWorldDirection(new THREE.Vector3());
-  const S0=E.clone().addScaledVector(D,0.2),vel=D.clone().multiplyScalar(V0);
+  const S0=E.clone().addScaledVector(D,0.03),vel=D.clone().multiplyScalar(V0);
   const m=new THREE.Mesh(this.ballGeo,this.ballMat);m.position.copy(S0);m.visible=false;this.scene.add(m);this.balls.push({m:m,p:S0.clone(),v:vel,t:0,st:'fly',run:timed?this.run.id:0});this.score.shots++;this.drawHud();}
  accel(v,t,out){const s=v.length();const g=SET.real?G*DROP:G;out.copy(v).multiplyScalar(-KD*s);out.y-=g;
   if(SET.real&&s>1){const lift=g*HOP*Math.pow(s/V0,HOP_P)*Math.exp(-t/SPIN_T),vh=v.clone().divideScalar(s),n=new THREE.Vector3(0,1,0).addScaledVector(vh,-vh.y);out.addScaledVector(n,lift);}return out;}
@@ -416,7 +442,7 @@ class Game{
   h+='<div class="row"><button data-k="again" class="on">Again</button><button data-k="walk">Walk the stage</button></div>';this.resEl.innerHTML=h;this.resEl.style.display='block';}
 
  // ---------- screen bits ----------
- resetScore(){this.score={shots:0,A:0,C:0,D:0,S:0,H:0};this.zoomT=1;this.resetLamps();this.drawHud();}
+ resetScore(){this.score={shots:0,A:0,C:0,D:0,S:0,H:0};this.zoomT=1;this.hold=null;this.resetLamps();this.drawHud();}
  drawHud(){const s=this.score,pts=s.A*5+s.C*3+s.D+s.S*5-s.H*10;
   this.hudEl.innerHTML=`<b>${pts}</b> points &middot; ${s.shots} shot${s.shots==1?'':'s'}<br>A ${s.A} &middot; C ${s.C} &middot; D ${s.D} &middot; steel ${s.S}${s.H?' &middot; <span style="color:#ff6b6b">no-shoot '+s.H+'</span>':''}`;}
  drawReticle(){this.xh.innerHTML=reticleSvg(SET.style,COLS[SET.col][1]);}
@@ -426,6 +452,8 @@ class Game{
   p.innerHTML='<h4>Crosshair</h4><div class="grid">'+STYLES.map((n,i)=>`<button data-s="${i}"${on(SET.style==i)} aria-label="${n}"><svg viewBox="-60 -60 120 120">${reticleSvg(i,COLS[SET.col][1])}</svg></button>`).join('')+'</div>'+
    '<div class="row">'+COLS.map((c,i)=>`<button data-c="${i}"${on(SET.col==i)}>${c[0]}</button>`).join('')+'</div>'+
    (TOUCH?'<h4>Zoom</h4><div class="row"><span style="flex:1">Spread two fingers on the dotted ring. Moving puts it back.</span><button data-k="zoomhint">Show me</button></div>':'')+
+   '<h4>Sensitivity</h4>'+(TOUCH?'<div class="row"><span style="width:38px">Walk</span><input type="range" min="50" max="200" step="5" value="'+Math.round(SET.walk*100)+'" data-v="walk" aria-label="Walk sensitivity" style="flex:1"> <span style="width:44px;text-align:right">'+Math.round(SET.walk*100)+'%</span></div>':'')+
+   '<div class="row"><span style="width:38px">Aim</span><input type="range" min="25" max="250" step="5" value="'+Math.round(SET.aim*100)+'" data-v="aim" aria-label="Aim sensitivity" style="flex:1"> <span style="width:44px;text-align:right">'+Math.round(SET.aim*100)+'%</span></div>'+
    '<h4>Shot</h4><div class="row"><button data-t="real"'+on(SET.real)+'>Realistic shot '+(SET.real?'on':'off')+'</button></div>'+
    '<div class="row"><button data-t="rel"'+on(SET.rel)+'>Release to fire '+(SET.rel?'on':'off')+'</button></div>'+
    '<div class="row">Hold on target <input type="range" min="10" max="200" step="5" value="'+SET.hold+'" data-h style="flex:1"> <span>'+SET.hold+' ms</span></div>'+
@@ -438,6 +466,7 @@ class Game{
   p.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s!=null)SET.style=+b.dataset.s;else if(b.dataset.c!=null)SET.col=+b.dataset.c;else if(b.dataset.t)SET[b.dataset.t]=!SET[b.dataset.t];else if(b.dataset.k=='done'){p.style.display='none';return;}else if(b.dataset.k=='zoomhint'){p.style.display='none';this.zoomHint();return;}else if(b.dataset.k=='home'){p.style.display='none';this.restart();return;}
    saveSet();this.drawReticle();this.drawPanel();};
   const r=p.querySelector('[data-h]');r.oninput=()=>{SET.hold=+r.value;r.nextElementSibling.textContent=SET.hold+' ms';saveSet();};
+  p.querySelectorAll('[data-v]').forEach(n=>{n.oninput=()=>{SET[n.dataset.v]=+n.value/100;n.nextElementSibling.textContent=n.value+'%';saveSet();};});
   const ey=p.querySelector('[data-e]');ey.oninput=()=>{SET.eye=+ey.value;ey.nextElementSibling.textContent=SET.eye.toFixed(2)+' m';saveSet();};
   p.querySelectorAll('[data-n]').forEach(n=>{n.onchange=()=>{const v=+n.value;if(!isNaN(v)){SET[n.dataset.n]=Math.max(+n.min,Math.min(+n.max,v));saveSet();}};});}
  close(){clearTimeout(this.zhT);this.zhAt=0;this.cancelRun();try{window.speechSynthesis.cancel();}catch(e){}cancelAnimationFrame(this.raf);window.removeEventListener('resize',this.onResize);window.removeEventListener('keydown',this.onKey);window.removeEventListener('keyup',this.onKey);
