@@ -311,7 +311,7 @@ button:disabled{opacity:.4}
 (function(){
 "use strict";
 // ================= constants =================
-var PVER='2026-12-19f';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
+var PVER='2026-12-20c';            // stop plate, target heights, toes/heels start, lights on popper-activated targets in 3D
 var LW=10, LL=27;                 // one iPlay lane: 10 m across, 27 m long. Start at the bottom (east end), shooting up (west).
 var LEAN=0.4, SAMPLES=9;
 var TYPES={
@@ -321,15 +321,16 @@ var TYPES={
 var TORDER=['classic','mini','supermini','popper','plate','ns','stop'];
 // ================= heights (19 Dec) =================
 // Height of the middle of the target, in metres. Classic, Mini and no-shoot always sit at 1.2. Poppers stand on the floor at the
-// standard height for their size (TYPES floor) unless q.h lifts them to 1.2, 1.3 or 1.4. Plates and the stop plate sit at 1.2 unless q.h says so.
-var MASS=1.2,RAISED=[1.2,1.3,1.4];
+// standard height for their size (TYPES floor) unless q.h lifts them to 0.8, 1.2 or 1.6. Plates and the stop plate sit at 1.2 unless q.h says so.
+// Any other saved height (1.3 and 1.4 were options on 19 Dec) moves to the nearest of these, the lower one if it's halfway.
+var MASS=1.2,RAISED=[.8,1.2,1.6];
 // start marks: used as the kept stage loads on opening, so they have to be set up before that
 var MARKS={t:'Toes on the mark',h:'Heels on the mark',a:'Start anywhere'};
 function tcol(q){return q.type=='plate'?'#7d8794':q.type=='stop'?'#e0183c':'#d06a3a';}
 function htOpts(ty){return (TYPES[ty].floor?[0]:[]).concat(RAISED);}
 function htKey(q){return q.h>0?q.h:(TYPES[q.type].floor?0:MASS);}
 function htName(h){return h?h.toFixed(1)+' m high':'Floor';}
-function setHt(q,h){h=+h;var ty=TYPES[q.type];if(!ty.round||RAISED.indexOf(h)<0||(!ty.floor&&h==MASS))delete q.h;else q.h=h;}
+function setHt(q,h){h=+h;var ty=TYPES[q.type];if(h>0)h=RAISED.reduce(function(a,b){return Math.abs(b-h)<Math.abs(a-h)-1e-6?b:a;});if(!ty.round||!(h>0)||(!ty.floor&&h==MASS))delete q.h;else q.h=h;}
 function faceH(q){var ty=TYPES[q.type];return ty.round?(q.h>0?q.h:(ty.floor||MASS)):MASS;}
 function stopOf(){return S.targets.filter(function(q){return q.type=='stop';})[0]||null;}
 var WTYPES=[['solid','Solid'],['window','Window'],['slot','Slot'],['door','Door']];
